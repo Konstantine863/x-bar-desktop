@@ -38,9 +38,23 @@ class ProviderCollapseTest {
     }
 
     @Test
-    fun explicitUserChoiceWinsOverSubscription() {
+    fun subscriptionZeroWinsOverExplicitChoice() {
+        // Lock из подписки: шеврон скрыт, список раскрыт независимо от локальной настройки.
         val settings = Settings(collapseProviders = true, collapseProvidersExplicit = true)
-        assertTrue(computeProvidersCollapsed(settings, listOf(provider(Managed.SUBSCRIPTIONS_COLLAPSE to "0"))))
+        assertFalse(computeProvidersCollapsed(settings, listOf(provider(Managed.SUBSCRIPTIONS_COLLAPSE to "0"))))
+    }
+
+    @Test
+    fun collapseLockOnlyForZeroParam() {
+        assertTrue(isCollapseLocked(provider(Managed.SUBSCRIPTIONS_COLLAPSE to "0")))
+        assertFalse(isCollapseLocked(provider(Managed.SUBSCRIPTIONS_COLLAPSE to "1")))
+    }
+
+    @Test
+    fun pinLockedWhenSubscriptionPins() {
+        assertTrue(isPinLocked(provider(Managed.SUBSCRIPTION_PIN to "1")))
+        assertFalse(isPinLocked(provider(Managed.SUBSCRIPTION_PIN to "0")))
+        assertFalse(isPinLocked(provider()))
     }
 
     @Test

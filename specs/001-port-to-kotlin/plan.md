@@ -197,3 +197,31 @@ scripts/shot.ps1                # DPI-aware снимок окна PrintWindow
 - `gradlew.bat test` — 94 теста, падений 0.
 - `gradlew.bat createDistributable`; jar `X-BAR-desktop-1.0.0-825888dd1e09c3b7a243d1cc112e2.jar` разложен в `run\X-BAR\app`.
 - Живой прогон на подписке BAR-COM (сортировка, пинг, автоподключение) — T117.
+## Инкремент 4 — автообновление и Android 1.0.12 (2026-12-11)
+
+**Запрос**: m05330 — «Настрой автообновление в приложении. Также проверь изменения в сравнении с android версией, там было много правок». Перенесены Hysteria2, фрагментация TLS, блокировки подписки и срок хранения журнала; добавлено обновление через GitHub Releases с установкой MSI.
+
+### Решения
+
+1. **Автообновление** — `core/UpdateService.kt`: проверка `GET <repo_url>` (GitHub latest, раз в 6 часов и по кнопке), сравнение semver, выбор первого `*.msi` из `assets`, загрузка в `%APPDATA%\X-BAR\updates` потоком с проверкой размера и SHA-256 (`.part` → атомарное переименование). Установленная копия ставит обновление через PowerShell-помощник: ждёт PID, `msiexec /i … /qb /norestart`, затем запускает установленный exe. Портативная — `msiexec.exe /i` и выход не нужен.
+2. **Hysteria2** — `Protocol.Hysteria2` в парсере (`hysteria2://`, `hy2://`, VLESS `type=hysteria`, панельный JSON) и в конфиге ядра: outbound `hysteria` v2, TLS/REALITY-поля, `sni`, `insecure`, `alpn=h3`, `obfs=salamander` через `finalmask.udp`.
+3. **Фрагментация** — ключи `fragmentation-*` подписки и локальные `fragment_packets/length/interval`; валидная подписка важнее локальных значений; в настройках диалог с regex-проверкой (`tlshello`/`all`/`1-3`/`100-200`).
+4. **Блокировки** — `subscriptions-collapse=0` держит провайдера раскрытым даже при ручном выборе пользователя; `subscriptions-pin` запрещает закрепление/открепление.
+5. **Журнал** — `log_retention_days` (1/3/7/14/30, по умолчанию 7): фильтр по timestamp с наследованием продолжений и чистка раз в сутки.
+
+### Файлы
+
+| Зона | Файл |
+|------|------|
+| Обновление | `core/UpdateService.kt`, `model/AppModel.kt`, `Main.kt`, `ui/screens/SettingsScreen.kt`, `data/Paths.kt`, `data/ProfileStore.kt` |
+| Hysteria2 | `model/Server.kt`, `core/XrayCore.kt`, `core/SubscriptionManager.kt` |
+| Фрагментация | `model/Managed.kt`, `core/XrayCore.kt`, `core/XrayConfig.kt`, `data/ProfileStore.kt`, `ui/screens/SettingsScreen.kt` |
+| Блокировки | `ui/screens/ServerListScreen.kt` |
+| Журнал | `data/AppLog.kt`, `data/ProfileStore.kt`, `ui/screens/LogsScreen.kt`, `Main.kt` |
+| Тесты | `core/UpdateServiceTest.kt`, `core/Hysteria2Test.kt`, `data/AppLogRetentionTest.kt`, `ui/screens/ProviderCollapseTest.kt` |
+
+### Проверка
+
+- `gradlew.bat test` — 107 тестов, падений 0 (добавлены разбор релиза, проверка digest загрузки, Hysteria2, фрагментация, блокировки, срок журнала).
+- `gradlew.bat packageMsi portableZip` — артефакты 1.0.1; портативный образ запускается.
+- Живая проверка обновления выполняется на GitHub Release 1.0.1 (установленная 1.0.0 должна увидеть 1.0.1).

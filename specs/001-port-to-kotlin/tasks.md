@@ -293,3 +293,15 @@ MVP = Phase 1 + Phase 2 + US1 (T001–T040): подписка, провайде�
 - GitHub Release 1.0.0: `X-BAR-1.0.0.msi` (SHA-256 `61AC6465A351D4986EA0C9ABF44932135E4544E59FF89460F67CFD2359117830`), `X-BAR-1.0.0-win-x64-portable.zip` (SHA-256 `65F205045475AA3AE932D56CFF978C46709B619BC6FFEECB6A140945DCA822B9`).
 - `Settings.repoUrl` по умолчанию и ссылки «О приложении» переведены на `x-bar-desktop`; сохранённый адрес Android-репозитория мигрирует при чтении профиля (`Settings.LEGACY_REPO_URL` → `DEFAULT_REPO_URL`), пользовательский адрес не трогается.
 - Проверка: 94 теста, 0 падений; `packageMsi`/`portableZip`/`release` собраны из тега; портативный образ запущен и закрыт, процессов X-BAR/xray не осталось.
+## Инкремент 4 — автообновление и Android 1.0.12 (2026-12-11)
+
+- `core/UpdateService.kt`: `CheckResult` (Available/UpToDate/Failed), разбор GitHub latest (semver, первый `*.msi`, digest), загрузка с `.part`, проверкой размера и SHA-256, удалением битого файла.
+- `model/AppModel.kt`: `maybeCheckUpdates()` раз в 6 часов (метка `last_update_check_at`), `checkUpdates()`, `downloadUpdate()` с прогрессом, `installUpdate()` (MSI через `msiexec` или PowerShell-помощник с ожиданием PID) и `exitForUpdate`; `Main.kt` — запуск проверки и выход после установки.
+- `ui/screens/SettingsScreen.kt`: секция «Обновление» с прогрессом, кнопками «Проверить»/«Установить обновление», ссылкой на релиз.
+- `model/Server.kt`, `core/XrayCore.kt`, `core/SubscriptionManager.kt`: Hysteria2 (`hysteria2://`, `hy2://`, VLESS `type=hysteria`, JSON), outbound `hysteria` v2 с TLS/REALITY и `obfs=salamander`.
+- `model/Managed.kt`, `core/XrayCore.kt`, `core/XrayConfig.kt`, `data/ProfileStore.kt`, `ui/screens/SettingsScreen.kt`: фрагментация TLS (`fragmentation-*`, диалог с проверкой формата, приоритет подписки).
+- `ui/screens/ServerListScreen.kt`: `isCollapseLocked`/`isPinLocked` — `subscriptions-collapse=0` и `subscriptions-pin` блокируют действия.
+- `data/AppLog.kt`, `data/ProfileStore.kt`, `ui/screens/LogsScreen.kt`, `Main.kt`: срок хранения журнала 1/3/7/14/30 дней, фильтр по timestamp, чистка раз в сутки.
+- Тесты: `UpdateServiceTest` (+ разбор релиза, digest загрузки), `Hysteria2Test` (4), `AppLogRetentionTest` (2), `ProviderCollapseTest` (+2). Итог `gradlew.bat test` — 107 тестов, 0 падений.
+- Версия 1.0.1: `build.gradle.kts` (`version`, `packageVersion`), `ui/AppVersion.kt`; README — разделы «Обновления» и «Что перенесено из Android 1.0.12».
+- Не перенесено: AmneziaWG (нет нативного движка), Android-уведомления, 8 моделей/ARM-модели помощника, перезапись настроек подпиской при обновлении (на десктопе приоритет ручного выбора).

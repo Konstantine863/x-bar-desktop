@@ -20,6 +20,19 @@ object AppLog {
     var verbose: Boolean = true
         @Synchronized set
 
+    /** Срок хранения журнала в днях; чистка не чаще раза в сутки. */
+    @Volatile
+    private var retentionDays: Int = 7
+
+    @Volatile
+    private var lastPurgeAt: Long = 0L
+
+    fun setRetentionDays(days: Int) {
+        retentionDays = days.coerceIn(1, 30)
+        lastPurgeAt = 0L
+        synchronized(lock) { purgeIfDue() }
+    }
+
     fun d(tag: String, message: String) {
         if (verbose) write("D", tag, message)
     }
@@ -34,6 +47,7 @@ object AppLog {
         synchronized(lock) {
             try {
                 Files.createDirectories(Paths.logsDir)
+                purgeIfDue()
                 rotateIfNeeded()
                 Files.write(
                     Paths.appLog,
@@ -44,6 +58,46 @@ object AppLog {
                 // Журнал не должен ронять приложение.
             }
         }
+    }
+
+    /** Удаляет строки старше [retentionDays]; строки стектрейса уходят вместе со своей записью. */
+    private fun purgeIfDue(force: Boolean = false) {
+        val now = System.currentTimeMillis()
+        if (!force && now - lastPurgeAt < 24L * 60 * 60 * 1000) return
+        lastPurgeAt = now
+        val cutoff = LocalDateTime.now().minusDays(retentionDays.toLong())
+        listOf(Paths.appLog, Paths.appLog.resolveSibling("app.log.1")).forEach { path ->
+            try {
+                if (!Files.exists(path) || Files.size(path) == 0L) return@forEach
+                val text = Files.readString(path, StandardCharsets.UTF_8)
+                val kept = filterByRetention(text, cutoff)
+                if (kept.length != text.length) {
+                    Files.write(
+                        path,
+                        kept.toByteArray(StandardCharsets.UTF_8),
+                        StandardOpenOption.CREATE, StandardOpenOption.TRUNCATE_EXISTING
+                    )
+                }
+            } catch (_: IOException) {
+                // Чистка журнала не должна ронять приложение.
+            }
+        }
+    }
+
+    /** Оставляет записи не старше [cutoff]; продолжения строк (стектрейсы) наследуют судьбу записи. */
+    internal fun filterByRetention(text: String, cutoff: LocalDateTime): String {
+        val kept = StringBuilder()
+        var keep = false
+        text.lineSequence().forEach { line ->
+            val timestamp = if (line.length >= 23) {
+                runCatching { LocalDateTime.parse(line.substring(0, 23), fmt) }.getOrNull()
+            } else {
+                null
+            }
+            if (timestamp != null) keep = !timestamp.isBefore(cutoff)
+            if (keep && line.isNotEmpty()) kept.append(line).append('\n')
+        }
+        return kept.toString()
     }
 
     private fun rotateIfNeeded() {

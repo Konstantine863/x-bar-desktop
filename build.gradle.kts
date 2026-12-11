@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "xbar"
-version = "1.0.0"
+version = "1.0.1"
 
 repositories {
     mavenCentral()
@@ -51,7 +51,7 @@ compose.desktop {
         nativeDistributions {
             targetFormats(org.jetbrains.compose.desktop.application.dsl.TargetFormat.Msi)
             packageName = "X-BAR"
-            packageVersion = "1.0.0"
+            packageVersion = "1.0.1"
             appResourcesRootDir.set(appResources)
             // UUID обновления MSI: должен оставаться неизменным между версиями,
             // иначе 1.0.1 встанет рядом с 1.0.0 вместо обновления.

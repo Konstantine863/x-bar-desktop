@@ -57,6 +57,9 @@ private const val PING_RETRY_MS = 1_500L
 /** Автообновление подписок: как часто проверять истёкшие интервалы. */
 private const val AUTO_UPDATE_TICK_MS = 60_000L
 
+/** Проверка обновлений приложения при старте — не чаще раза в 6 часов (Android UpdateManager). */
+private const val UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
+
 class AppModel(initial: Profile = Profiles.load()) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -684,11 +687,32 @@ class AppModel(initial: Profile = Profiles.load()) {
         private set
     var updateChecking by mutableStateOf(false)
         private set
+    var updateDownloading by mutableStateOf(false)
+        private set
+    var updateProgress by mutableStateOf(0f)
+        private set
+    var updateReadyFile by mutableStateOf<java.io.File?>(null)
+        private set
     var updateReleaseUrl by mutableStateOf<String?>(null)
         private set
 
+    /** Помощник установки запущен: приложению нужно выйти, иначе файлы заняты. */
+    var exitForUpdate by mutableStateOf(false)
+        private set
+
+    private var updateJob: Job? = null
+
+    /** При старте: проверяем не чаще раза в 6 часов, как на Android. */
+    fun maybeCheckUpdates() {
+        if (!settings.updateCheckEnabled) return
+        val now = System.currentTimeMillis()
+        if (now - settings.lastUpdateCheckAt < UPDATE_CHECK_INTERVAL_MS) return
+        updateSettings { it.copy(lastUpdateCheckAt = now) }
+        checkUpdates()
+    }
+
     fun checkUpdates() {
-        if (updateChecking) return
+        if (updateChecking || updateDownloading) return
         updateChecking = true
         updateStatus = "Проверяю обновления…"
         scope.launch {
@@ -696,16 +720,119 @@ class AppModel(initial: Profile = Profiles.load()) {
                 is UpdateService.CheckResult.Available -> {
                     updateReleaseUrl = result.releaseUrl
                     updateStatus = "Доступна версия " + result.latest + " · установлена " + AppVersion.VERSION
+                    val asset = result.asset
+                    if (asset != null) {
+                        downloadUpdate(asset)
+                    } else {
+                        updateStatus += " · в релизе нет MSI, откройте страницу релиза"
+                    }
                 }
                 is UpdateService.CheckResult.UpToDate -> {
                     updateReleaseUrl = null
+                    updateReadyFile = null
+                    updateProgress = 0f
                     updateStatus = "Установлена последняя версия " + result.current
                 }
                 is UpdateService.CheckResult.Failed -> updateStatus = "Не удалось проверить: " + result.message
             }
+            updateSettings { it.copy(lastUpdateCheckAt = System.currentTimeMillis()) }
             updateChecking = false
         }
     }
+
+    private fun downloadUpdate(asset: UpdateService.Asset) {
+        if (updateDownloading) return
+        val target = Paths.updatesDir.resolve(asset.name)
+        if (updateReadyFile?.name == asset.name && updateReadyFile?.exists() == true) {
+            updateStatus = "Обновление " + asset.name + " уже скачано"
+            return
+        }
+        updateDownloading = true
+        updateProgress = 0f
+        updateStatus = "Скачиваю обновление…"
+        var reported = 0L
+        updateJob = scope.launch {
+            try {
+                val file = UpdateService.download(asset, target) { received, total ->
+                    // В UI пишем не чаще раза в мегабайт: состояние Compose меняется на главном потоке.
+                    val done = total > 0 && received >= total
+                    if (!done && received - reported < 1_000_000L) return@download
+                    reported = received
+                    scope.launch(Dispatchers.Main) {
+                        updateProgress = if (total > 0) (received.toFloat() / total).coerceIn(0f, 1f) else 0f
+                        updateStatus = if (total > 0) {
+                            "Скачиваю обновление… " + (updateProgress * 100).toInt() + "%"
+                        } else {
+                            "Скачиваю обновление… " + formatMegabytes(received)
+                        }
+                    }
+                }
+                updateReadyFile = file.toFile()
+                updateProgress = 1f
+                updateStatus = "Обновление " + asset.name + " готово — нажмите «Установить»"
+            } catch (e: Exception) {
+                AppLog.e("Update", "Обновление не скачано", e)
+                updateProgress = 0f
+                updateStatus = "Не удалось скачать обновление: " + (e.message ?: "ошибка сети")
+            } finally {
+                updateDownloading = false
+            }
+        }
+    }
+
+    /**
+     * Запускает установщик. Для MSI-сборки помощник PowerShell ждёт выхода X-BAR,
+     * ставит MSI и снова запускает приложение (запрос UAC покажет msiexec).
+     */
+    fun installUpdate() {
+        val file = updateReadyFile
+        if (file == null || !file.exists()) {
+            updateStatus = "Установщик не найден — проверьте обновления ещё раз"
+            return
+        }
+        val exePath = System.getProperty("jpackage.app-path")
+        if (exePath == null) {
+            // Портативная сборка: установщик откроется отдельным окном, X-BAR продолжит работу.
+            val ok = runCatching {
+                ProcessBuilder("msiexec.exe", "/i", file.absolutePath).start()
+            }.isSuccess
+            updateStatus = if (ok) "Открыт установщик MSI — завершите установку в его окне" else "Не удалось запустить установщик"
+            return
+        }
+        val ok = runCatching { launchUpdateHelper(file, exePath) }
+            .onFailure { AppLog.e("Update", "Помощник установки не запущен", it) }
+            .isSuccess
+        if (ok) {
+            updateStatus = "Устанавливаю обновление — X-BAR перезапустится"
+            exitForUpdate = true
+        } else {
+            updateStatus = "Не удалось запустить установщик"
+        }
+    }
+
+    private fun launchUpdateHelper(msi: java.io.File, exePath: String) {
+        val pid = ProcessHandle.current().pid()
+        val script = Paths.updatesDir.resolve("install-update.ps1")
+        fun quote(value: String) = "'" + value.replace("'", "''") + "'"
+        val text = buildString {
+            appendLine("while (Get-Process -Id " + pid + " -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }")
+            appendLine("Start-Process -FilePath 'msiexec.exe' -ArgumentList '/i', " + quote(msi.absolutePath) + ", '/qb', '/norestart' -Wait")
+            appendLine("\$installed = Join-Path \$env:ProgramFiles 'X-BAR\\X-BAR.exe'")
+            appendLine("if (Test-Path \$installed) { Start-Process -FilePath \$installed } else { Start-Process -FilePath " + quote(exePath) + " }")
+        }
+        java.nio.file.Files.createDirectories(script.parent)
+        java.nio.file.Files.writeString(script, text, Charsets.UTF_8)
+        ProcessBuilder(
+            "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script.toString(),
+        )
+            .redirectErrorStream(true)
+            .redirectOutput(Paths.updatesDir.resolve("install-update.log").toFile())
+            .start()
+        AppLog.i("Update", "Помощник установки запущен: " + msi.name)
+    }
+
+    private fun formatMegabytes(bytes: Long): String =
+        String.format(java.util.Locale.US, "%.1f МБ", bytes / 1024.0 / 1024.0)
 
     fun exportBackup(file: java.io.File): Boolean = runCatching {
         file.writeText(BackupManager.export(profile), Charsets.UTF_8)

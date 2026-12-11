@@ -190,9 +190,8 @@ class SubscriptionManager {
             link.startsWith("trojan://", ignoreCase = true) -> parseTrojan(link)
             link.startsWith("ss://", ignoreCase = true) -> parseShadowsocks(link)
             link.startsWith("socks://", ignoreCase = true) -> parseSocks(link)
-            // hysteria2:// и hy2:// намеренно пропускаются: xray-core их не поддерживает.
             link.startsWith("hysteria2://", ignoreCase = true) || link.startsWith("hy2://", ignoreCase = true) ->
-                skip(link, "hysteria2/hy2 не поддерживается xray-core")
+                parseHysteria2(link)
             link.contains("://") -> skip(link, "неизвестная схема '${link.substringBefore("://")}'")
             else -> skip(link, "строка не похожа на ссылку")
         }
@@ -219,6 +218,27 @@ class SubscriptionManager {
             ?: return skip(link, "vless: не разобран host:port '${parts.hostPort}'")
         val query = parseQuery(parts.query)
 
+        // Панель отдаёт Hysteria2 как vless://…&type=hysteria — это тот же узел в формате Xray:
+        // auth-строка = id пользователя панели (uuid), TLS обязателен, транспорт QUIC.
+        val linkNetwork = query["type"].orEmpty().ifEmpty { query["method"].orEmpty() }.lowercase()
+        if (linkNetwork == "hysteria" || linkNetwork == "hysteria2") {
+            return Server(
+                id = UUID.randomUUID().toString(),
+                name = serverName(parts, Protocol.Hysteria2, hostPort.first, hostPort.second),
+                protocol = Protocol.Hysteria2,
+                address = hostPort.first,
+                port = hostPort.second,
+                password = uuid,
+                network = "hysteria",
+                tls = mapTls(query["security"]).let { if (it == "none") "tls" else it },
+                sni = query["sni"].orEmpty(),
+                alpn = query["alpn"].orEmpty(),
+                allowInsecure = query["allowinsecure"].isTrue(),
+                obfs = query["obfs"].orEmpty(),
+                obfsPassword = (query["obfs-password"] ?: query["obfs_password"]).orEmpty()
+            )
+        }
+
         return Server(
             id = UUID.randomUUID().toString(),
             name = serverName(parts, Protocol.VLESS, hostPort.first, hostPort.second),
@@ -238,6 +258,33 @@ class SubscriptionManager {
             shortId = query["sid"].orEmpty(),
             allowInsecure = query["allowinsecure"].isTrue(),
             flow = query["flow"].orEmpty()
+        )
+    }
+
+    /** hysteria2://auth@host:port?sni=..&insecure=1&obfs=salamander&obfs-password=..#name */
+    private fun parseHysteria2(link: String): Server? {
+        val parts = splitLink(link) ?: return skip(link, "hysteria2: некорректная ссылка")
+        val auth = decodeComponent(parts.userInfo)
+        if (auth.isEmpty()) return skip(link, "hysteria2: пустой пароль (auth)")
+        val hostPort = parseHostPort(parts.hostPort, DEFAULT_TLS_PORT)
+            ?: return skip(link, "hysteria2: не разобран host:port '${parts.hostPort}'")
+        val query = parseQuery(parts.query)
+
+        return Server(
+            id = UUID.randomUUID().toString(),
+            name = serverName(parts, Protocol.Hysteria2, hostPort.first, hostPort.second),
+            protocol = Protocol.Hysteria2,
+            address = hostPort.first,
+            port = hostPort.second,
+            password = auth,
+            // Hysteria2 всегда поверх TLS (ядро отказывается без tls-конфига).
+            tls = "tls",
+            network = "hysteria",
+            sni = query["sni"].orEmpty(),
+            alpn = query["alpn"].orEmpty(),
+            allowInsecure = query["insecure"].isTrue() || query["allowinsecure"].isTrue(),
+            obfs = query["obfs"].orEmpty(),
+            obfsPassword = query["obfs-password"].orEmpty().ifEmpty { query["obfs_password"].orEmpty() }
         )
     }
 
@@ -549,6 +596,10 @@ class SubscriptionManager {
                         username = user.str("user")
                         password = user.str("pass")
                     }
+                    Protocol.Hysteria2 -> {
+                        address = settings.str("address")
+                        port = settings?.int("port")
+                    }
                 }
 
                 val normalizedAddress = address.trim()
@@ -591,7 +642,7 @@ class SubscriptionManager {
                     port = port,
                     uuid = uuid,
                     username = username,
-                    password = password,
+                    password = password.ifEmpty { stream.password },
                     method = method,
                     alterId = alterId,
                     network = stream.network,
@@ -605,6 +656,8 @@ class SubscriptionManager {
                     publicKey = stream.publicKey,
                     shortId = stream.shortId,
                     allowInsecure = stream.allowInsecure,
+                    obfs = stream.obfs,
+                    obfsPassword = stream.obfsPassword,
                     flow = flow,
                     streamJson = (outbound["streamSettings"] as? JsonObject)?.toString().orEmpty()
                 )
@@ -632,7 +685,10 @@ class SubscriptionManager {
         val fingerprint: String = "",
         val publicKey: String = "",
         val shortId: String = "",
-        val allowInsecure: Boolean = false
+        val allowInsecure: Boolean = false,
+        val password: String = "",
+        val obfs: String = "",
+        val obfsPassword: String = ""
     )
 
     private fun parseStream(outbound: JsonObject): StreamFields {
@@ -642,6 +698,8 @@ class SubscriptionManager {
         val ws = stream.obj("wsSettings")
         val grpc = stream.obj("grpcSettings")
         val xhttp = stream.obj("xhttpSettings")
+        val hysteria = stream.obj("hysteriaSettings")
+        val udpMask = (stream.obj("finalmask")?.arr("udp")?.firstOrNull() as? JsonObject)
 
         val path = ws?.str("path").orEmpty()
             .ifEmpty { xhttp?.str("path").orEmpty() }
@@ -652,7 +710,8 @@ class SubscriptionManager {
             .ifEmpty { reality?.str("serverName").orEmpty() }
 
         return StreamFields(
-            network = stream.str("network").ifEmpty { "tcp" }.lowercase(),
+            // "method" — документированный алиас network для транспорта hysteria
+            network = stream.str("network").ifEmpty { stream.str("method") }.ifEmpty { "tcp" }.lowercase(),
             path = path,
             host = host,
             serviceName = grpc?.str("serviceName").orEmpty(),
@@ -663,7 +722,10 @@ class SubscriptionManager {
                 .ifEmpty { reality?.str("fingerprint").orEmpty() },
             publicKey = reality?.str("publicKey").orEmpty(),
             shortId = reality?.str("shortId").orEmpty(),
-            allowInsecure = tls?.boolValue("allowInsecure") ?: false
+            allowInsecure = tls?.boolValue("allowInsecure") ?: false,
+            password = hysteria?.str("auth").orEmpty(),
+            obfs = udpMask.str("type"),
+            obfsPassword = udpMask?.obj("settings")?.str("password").orEmpty()
         )
     }
 
@@ -673,6 +735,7 @@ class SubscriptionManager {
         "trojan" -> Protocol.Trojan
         "shadowsocks", "ss" -> Protocol.Shadowsocks
         "socks" -> Protocol.Socks
+        "hysteria", "hysteria2", "hy2" -> Protocol.Hysteria2
         else -> null
     }
 

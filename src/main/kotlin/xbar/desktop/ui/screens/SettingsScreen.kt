@@ -124,6 +124,10 @@ private fun SettingsContent(
     var devCode by remember { mutableStateOf("") }
     var aboutClicks by remember { mutableIntStateOf(0) }
     var showResetConfirm by remember { mutableStateOf(false) }
+    var showFragmentDialog by remember { mutableStateOf(false) }
+    var fragmentPacketsDraft by remember { mutableStateOf("") }
+    var fragmentLengthDraft by remember { mutableStateOf("") }
+    var fragmentIntervalDraft by remember { mutableStateOf("") }
 
     fun toggleSection(key: String) {
         expandedSections = if (key in expandedSections) expandedSections - key else expandedSections + key
@@ -507,6 +511,19 @@ private fun SettingsContent(
                         note = "Дробить TLS-хендшейк",
                         checked = settings.fragment,
                     ) { checked -> model.updateSettings { s -> s.copy(fragment = checked) } }
+                    if (settings.fragment) {
+                        HorizontalDivider()
+                        SettingsNavigateRow(
+                            title = "Параметры фрагментации",
+                            note = settings.fragmentPackets + " · " + settings.fragmentLength +
+                                " байт · " + settings.fragmentInterval + " мс",
+                        ) {
+                            fragmentPacketsDraft = settings.fragmentPackets
+                            fragmentLengthDraft = settings.fragmentLength
+                            fragmentIntervalDraft = settings.fragmentInterval
+                            showFragmentDialog = true
+                        }
+                    }
                     HorizontalDivider()
                     SettingsNavigateRow(
                         title = "Inbounds",
@@ -622,9 +639,30 @@ private fun SettingsContent(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
-                        if (model.updateChecking) {
+                        if (model.updateDownloading) {
+                            Spacer(Modifier.height(10.dp))
+                            if (model.updateProgress > 0f) {
+                                LinearProgressIndicator(
+                                    progress = { model.updateProgress },
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            } else {
+                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            }
+                        } else if (model.updateChecking) {
                             Spacer(Modifier.height(10.dp))
                             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        }
+                        val readyFile = model.updateReadyFile
+                        if (readyFile != null) {
+                            Spacer(Modifier.height(12.dp))
+                            Button(
+                                onClick = { model.installUpdate() },
+                                enabled = !model.updateDownloading,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Text("Установить обновление")
+                            }
                         }
                         Spacer(Modifier.height(12.dp))
                         Row(
@@ -633,7 +671,7 @@ private fun SettingsContent(
                         ) {
                             Button(
                                 onClick = { model.checkUpdates() },
-                                enabled = !model.updateChecking,
+                                enabled = !model.updateChecking && !model.updateDownloading,
                                 modifier = Modifier.weight(1f),
                             ) {
                                 Text("Проверить")
@@ -652,7 +690,7 @@ private fun SettingsContent(
                     HorizontalDivider()
                     SettingsSwitchRow(
                         title = "Автообновление",
-                        note = "Проверять обновления при запуске (не чаще раза в 6 часов)",
+                        note = "Проверять при запуске и скачивать обновление (не чаще раза в 6 часов)",
                         checked = settings.updateCheckEnabled,
                     ) { checked -> model.updateSettings { s -> s.copy(updateCheckEnabled = checked) } }
                 }
@@ -731,6 +769,63 @@ private fun SettingsContent(
                 TextButton(onClick = { showDevDialog = false }) {
                     Text("Отмена")
                 }
+            },
+        )
+    }
+
+    if (showFragmentDialog) {
+        val packetsOk = Regex("^(?:\\d{1,3}(?:-\\d{1,3})?|tlshello|all)$").matches(fragmentPacketsDraft.trim())
+        val rangeOk = { value: String -> Regex("^\\d{1,4}(?:-\\d{1,4})?$").matches(value.trim()) }
+        val valid = packetsOk && rangeOk(fragmentLengthDraft) && rangeOk(fragmentIntervalDraft)
+        AlertDialog(
+            onDismissRequest = { showFragmentDialog = false },
+            title = { Text("Параметры фрагментации") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = fragmentPacketsDraft,
+                        onValueChange = { fragmentPacketsDraft = it },
+                        label = { Text("Пакеты (tlshello, all или 1-3)") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = fragmentLengthDraft,
+                        onValueChange = { fragmentLengthDraft = it },
+                        label = { Text("Длина, байт (100-200)") },
+                        singleLine = true,
+                    )
+                    OutlinedTextField(
+                        value = fragmentIntervalDraft,
+                        onValueChange = { fragmentIntervalDraft = it },
+                        label = { Text("Интервал, мс (10-20)") },
+                        singleLine = true,
+                    )
+                    Text(
+                        "Параметры подписки (fragmentation-*) важнее этих значений.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (!valid) {
+                            model.toast = "Проверьте формат: tlshello / all / 1-3 и диапазоны вида 100-200"
+                            return@TextButton
+                        }
+                        model.updateSettings { s ->
+                            s.copy(
+                                fragmentPackets = fragmentPacketsDraft.trim(),
+                                fragmentLength = fragmentLengthDraft.trim(),
+                                fragmentInterval = fragmentIntervalDraft.trim(),
+                            )
+                        }
+                        showFragmentDialog = false
+                    },
+                ) { Text("Сохранить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { showFragmentDialog = false }) { Text("Отмена") }
             },
         )
     }

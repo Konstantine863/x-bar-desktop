@@ -42,6 +42,10 @@ data class Server(
     val allowInsecure: Boolean = false,
     val flow: String = "",
 
+    // Hysteria2: obfs (salamander) поверх QUIC; password — это auth-строка
+    val obfs: String = "",
+    val obfsPassword: String = "",
+
     /** Оригинальный streamSettings из подписки (JSON). Пусто — строим из полей выше. */
     val streamJson: String = "",
 
@@ -53,7 +57,8 @@ enum class Protocol {
     VMess,
     Trojan,
     Shadowsocks,
-    Socks
+    Socks,
+    Hysteria2
 }
 
 @Serializable

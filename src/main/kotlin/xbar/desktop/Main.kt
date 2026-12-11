@@ -66,6 +66,7 @@ fun main() = application {
 
     val model = remember { AppModel() }
     AppLog.verbose = model.settings.verboseLogging
+    AppLog.setRetentionDays(model.settings.logRetentionDays)
 
     // --settings открывает настройки сразу: так снимаются скриншоты без кликов.
     var screen by remember { mutableStateOf(if ("--settings" in mainArguments()) Screen.Settings else Screen.Servers) }
@@ -98,6 +99,7 @@ fun main() = application {
                 }
             }
             if (model.settings.pingOnStartup) model.pingAll()
+            model.maybeCheckUpdates()
         }
     }
 
@@ -215,6 +217,16 @@ fun main() = application {
 
     LaunchedEffect(exitRequested) {
         if (exitRequested) {
+            model.shutdown()
+            TrayApp.remove()
+            InstanceLock.release()
+            exitApplication()
+        }
+    }
+
+    // Установка обновления: выходим, помощник ждёт PID и запускает msiexec.
+    LaunchedEffect(model.exitForUpdate) {
+        if (model.exitForUpdate) {
             model.shutdown()
             TrayApp.remove()
             InstanceLock.release()

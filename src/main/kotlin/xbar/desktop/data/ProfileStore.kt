@@ -62,6 +62,9 @@ data class Settings(
     @SerialName("mux_xudp") val muxXudp: Int = 8,
     @SerialName("mux_quic") val muxQuic: String = "skip",
     val fragment: Boolean = false,
+    @SerialName("fragment_packets") val fragmentPackets: String = "tlshello",
+    @SerialName("fragment_length") val fragmentLength: String = "100-200",
+    @SerialName("fragment_interval") val fragmentInterval: String = "10-20",
     val sniffing: Boolean = true,
     @SerialName("dns_local") val dnsLocal: Boolean = false,
     @SerialName("dns_json") val dnsJson: Boolean = true,
@@ -78,11 +81,15 @@ data class Settings(
     val watchdog: Boolean = false,
     @SerialName("hide_connect_button") val hideConnectButton: Boolean = false,
     @SerialName("verbose_logging") val verboseLogging: Boolean = true,
+    /** Срок хранения журнала, дней (как на Android: 1/3/7/14/30). */
+    @SerialName("log_retention_days") val logRetentionDays: Int = 7,
     @SerialName("dev_mode") val devMode: Boolean = false,
     @SerialName("dev_menu_enabled") val devMenuEnabled: Boolean = true,
     @SerialName("repo_url") val repoUrl: String = DEFAULT_REPO_URL,
     @SerialName("ping_mode") val pingMode: String = "group",
     @SerialName("update_check_enabled") val updateCheckEnabled: Boolean = true,
+    /** Время последней проверки обновлений, мс: при старте проверяем не чаще раза в 6 часов. */
+    @SerialName("last_update_check_at") val lastUpdateCheckAt: Long = 0,
     /** Скачиваемая локальная модель помощника: 0.5b | 1.5b | 3b (сама модель в сборку не входит). */
     @SerialName("assistant_model") val assistantModel: String = "0.5b",
 ) {
@@ -93,6 +100,8 @@ data class Settings(
             fontScale = fontScale.coerceIn(0.85f, 1.35f),
             backgroundDim = backgroundDim.coerceIn(0f, 0.8f),
             autoUpdateMinutes = if (autoUpdateMinutes in listOf(0, 15, 60, 240)) autoUpdateMinutes else d.autoUpdateMinutes,
+            logRetentionDays = if (logRetentionDays in listOf(1, 3, 7, 14, 30)) logRetentionDays else d.logRetentionDays,
+            lastUpdateCheckAt = lastUpdateCheckAt.coerceAtLeast(0L),
             sortType = if (sortType in listOf("without", "alphabet", "ping")) sortType else d.sortType,
             pingMethod = if (pingMethod in listOf("proxy-head", "proxy-get", "tcp", "icmp", "tunnel")) pingMethod else d.pingMethod,
             pingTimeout = pingTimeout.coerceIn(5, 15),
@@ -102,6 +111,9 @@ data class Settings(
             muxTcp = muxTcp.coerceIn(-1, 1024),
             muxXudp = muxXudp.coerceIn(-1, 1024),
             muxQuic = if (muxQuic in listOf("skip", "reject", "accept")) muxQuic else d.muxQuic,
+            fragmentPackets = if (FRAGMENT_PACKETS.matches(fragmentPackets)) fragmentPackets else d.fragmentPackets,
+            fragmentLength = if (FRAGMENT_RANGE.matches(fragmentLength)) fragmentLength else d.fragmentLength,
+            fragmentInterval = if (FRAGMENT_RANGE.matches(fragmentInterval)) fragmentInterval else d.fragmentInterval,
             perAppMode = if (perAppMode in listOf("off", "on", "bypass")) perAppMode else d.perAppMode,
             pingMode = if (pingMode in listOf("group", "server")) pingMode else d.pingMode,
             assistantModel = if (assistantModel in listOf("0.5b", "1.5b", "3b")) assistantModel else d.assistantModel,
@@ -111,6 +123,10 @@ data class Settings(
     }
 
     companion object {
+        /** Форматы fragmentation-*: диапазон байт/миллисекунд или список пакетов. */
+        private val FRAGMENT_RANGE = Regex("^\\d{1,4}(?:-\\d{1,4})?$")
+        private val FRAGMENT_PACKETS = Regex("^(?:\\d{1,3}(?:-\\d{1,3})?|tlshello|all)$")
+
         const val LEGACY_REPO_URL = "https://api.github.com/repos/Konstantine863/x-bar/releases/latest"
         const val DEFAULT_REPO_URL = "https://api.github.com/repos/Konstantine863/x-bar-desktop/releases/latest"
     }

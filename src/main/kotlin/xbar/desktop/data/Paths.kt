@@ -49,6 +49,9 @@ object Paths {
     val assistantBinDir: Path = assistantDir.resolve("bin")
     val assistantLog: Path = assistantDir.resolve("llama-server.log")
 
+    /** Скачанные установщики обновлений: переживают перезапуск, чтобы не качать 120 МБ повторно. */
+    val updatesDir: Path = dataDir.resolve("updates")
+
     fun ensureDirs() {
         Files.createDirectories(dataDir)
         Files.createDirectories(logsDir)

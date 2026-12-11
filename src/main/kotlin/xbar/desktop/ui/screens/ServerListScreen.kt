@@ -170,6 +170,8 @@ private data class ConfigDialog(val title: String, val text: String, val nodeCou
  * разворачивает всех принудительно.
  */
 internal fun computeProvidersCollapsed(settings: Settings, providers: List<Provider>): Boolean {
+    // subscriptions-collapse=0 — подписка держит список раскрытым, локальный выбор не применяется.
+    if (providers.any { isCollapseLocked(it) }) return false
     val fromSub = providers.firstNotNullOfOrNull { provider ->
         if (provider.isParamEnabled(Managed.SUBSCRIPTIONS_COLLAPSE)) {
             provider.paramBool(Managed.SUBSCRIPTIONS_COLLAPSE)
@@ -188,6 +190,15 @@ internal fun computeProvidersCollapsed(settings: Settings, providers: List<Provi
     }
     return collapsed && !expandNow
 }
+
+/** Подписка держит сворачивание: subscriptions-collapse=0 — шеврон скрыт, раскрытие запрещено. */
+internal fun isCollapseLocked(provider: Provider): Boolean =
+    provider.isParamEnabled(Managed.SUBSCRIPTIONS_COLLAPSE) &&
+        !provider.paramBool(Managed.SUBSCRIPTIONS_COLLAPSE)
+
+/** Подписка закрепила провайдера: переключатель «Закрепить» заблокирован. */
+internal fun isPinLocked(provider: Provider): Boolean =
+    provider.isParamEnabled(Managed.SUBSCRIPTION_PIN) && provider.paramBool(Managed.SUBSCRIPTION_PIN)
 
 /** Сортировка групп провайдера: ручной выбор > subscriptions-sort-type > «без сортировки». */
 internal fun effectiveGroupSort(settings: Settings, provider: Provider): String = SettingsMerge.sortType(
@@ -611,6 +622,8 @@ private fun ProviderCard(
     var menuExpanded by remember { mutableStateOf(false) }
 
     val activeServer = model.activeServer
+    val collapseLocked = isCollapseLocked(provider)
+    val pinLocked = isPinLocked(provider)
     val headerTitle = provider.title.ifBlank {
         provider.url.substringAfter("://", provider.url).substringBefore('/').ifBlank { Strings.manually }
     }
@@ -637,15 +650,17 @@ private fun ProviderCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable(onClick = onToggle)
+                    .clickable(enabled = !collapseLocked, onClick = onToggle)
                     .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                CompactIconButton(
-                    icon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                    contentDescription = if (expanded) TEXT_COLLAPSE else TEXT_EXPAND,
-                    onClick = onToggle,
-                )
+                if (!collapseLocked) {
+                    CompactIconButton(
+                        icon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (expanded) TEXT_COLLAPSE else TEXT_EXPAND,
+                        onClick = onToggle,
+                    )
+                }
                 flagCode(headerTitle)?.let { code ->
                     FlagBadge(code)
                     Spacer(Modifier.width(8.dp))
@@ -724,6 +739,7 @@ private fun ProviderCard(
                     DropdownMenuItem(
                         text = { Text(if (provider.pinned) TEXT_UNPIN_PROVIDER else TEXT_PIN_PROVIDER) },
                         leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                        enabled = !pinLocked,
                         onClick = {
                             menuExpanded = false
                             model.setProviderPinned(provider.id, !provider.pinned)

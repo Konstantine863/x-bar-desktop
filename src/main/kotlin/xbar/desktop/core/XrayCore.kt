@@ -26,6 +26,11 @@ private const val PARAM_DNS_JSON = "dns-from-json-enable"
 
 /** Тег outbound'а с фрагментацией TLS-handshake (XRAY client). */
 private const val FRAGMENT_TAG = "fragment"
+private const val DEFAULT_FRAGMENT_PACKETS = "tlshello"
+private const val DEFAULT_FRAGMENT_LENGTH = "100-200"
+private const val DEFAULT_FRAGMENT_INTERVAL = "10-20"
+private val FRAGMENT_RANGE = Regex("^\\d{1,4}(?:-\\d{1,4})?$")
+private val FRAGMENT_PACKETS_VALUE = Regex("^(?:\\d{1,3}(?:-\\d{1,3})?|tlshello|all)$")
 
 /** Протоколы, к outbound'ам которых имеет смысл применять mux подписки. */
 private val MUX_PROTOCOLS = setOf("vless", "vmess", "trojan", "shadowsocks", "socks")
@@ -44,6 +49,9 @@ data class XraySettings(
     val httpPort: Int = DEFAULT_HTTP_PORT,
     val sniffing: Boolean = true,
     val fragment: Boolean = false,
+    val fragmentPackets: String = "tlshello",
+    val fragmentLength: String = "100-200",
+    val fragmentInterval: String = "10-20",
     val dnsLocal: Boolean = false,
     val dnsJson: Boolean = true,
     val dnsIp: String = "8.8.8.8",
@@ -289,7 +297,32 @@ object XrayCore {
             root = withHttpInbound(root, httpInbound, settings.httpPort, sniff)
             if (sniff) root = withSniffing(root)
             if (!dnsJson && settings.dnsLocal) root = withDns(root, settings)
-            if (settings.fragment) root = withFragment(root)
+            val fragmentFromSubscription = provider != null &&
+                provider.isParamEnabled(Managed.FRAGMENTATION_ENABLE) &&
+                provider.paramBool(Managed.FRAGMENTATION_ENABLE)
+            if (settings.fragment || fragmentFromSubscription) {
+                root = withFragment(
+                    root,
+                    packets = fragmentValue(
+                        provider?.param(Managed.FRAGMENTATION_PACKETS),
+                        settings.fragmentPackets,
+                        FRAGMENT_PACKETS_VALUE,
+                        DEFAULT_FRAGMENT_PACKETS
+                    ),
+                    length = fragmentValue(
+                        provider?.param(Managed.FRAGMENTATION_LENGTH),
+                        settings.fragmentLength,
+                        FRAGMENT_RANGE,
+                        DEFAULT_FRAGMENT_LENGTH
+                    ),
+                    interval = fragmentValue(
+                        provider?.param(Managed.FRAGMENTATION_INTERVAL),
+                        settings.fragmentInterval,
+                        FRAGMENT_RANGE,
+                        DEFAULT_FRAGMENT_INTERVAL
+                    ),
+                )
+            }
             root.toString()
         } catch (t: Throwable) {
             AppLog.e(TAG, "[PARAM] локальные настройки не применены, конфиг оставлен как есть", t)
@@ -398,7 +431,15 @@ object XrayCore {
      * как dialerProxy в streamSettings.sockopt прокси-аутбаунтов. Через routing не направляем:
      * правило inbound → fragment пустило бы трафик напрямую, мимо прокси.
      */
-    private fun withFragment(root: JsonObject): JsonObject {
+    /** Значение из подписки, если оно валидно; иначе локальное; иначе умолчание. */
+    private fun fragmentValue(raw: String?, local: String, allowed: Regex, fallback: String): String {
+        val trimmed = raw?.trim()
+        if (trimmed != null && trimmed.length <= 64 && allowed.matches(trimmed)) return trimmed
+        val localValue = local.trim()
+        return if (allowed.matches(localValue)) localValue else fallback
+    }
+
+    private fun withFragment(root: JsonObject, packets: String, length: String, interval: String): JsonObject {
         val outbounds = root["outbounds"] as? JsonArray ?: return root
         val kept = outbounds.filterNot { tagOf(it) == FRAGMENT_TAG }
         var chained = 0
@@ -422,13 +463,13 @@ object XrayCore {
             put("protocol", "freedom")
             put("settings", buildJsonObject {
                 put("fragment", buildJsonObject {
-                    put("packets", "tlshello")
-                    put("length", "100-200")
-                    put("interval", "10-20")
+                    put("packets", packets)
+                    put("length", length)
+                    put("interval", interval)
                 })
             })
         }
-        AppLog.i(TAG, "[FRAG] fragment-аутбаунд включён (tlshello 100-200/10-20), dialerProxy у $chained прокси")
+        AppLog.i(TAG, "[FRAG] fragment-аутбаунд включён ($packets $length/$interval), dialerProxy у $chained прокси")
         return JsonObject(root.toMutableMap().apply { put("outbounds", JsonArray(rewritten + fragment)) })
     }
 
@@ -586,6 +627,7 @@ object XrayCore {
             Protocol.Trojan -> "trojan"
             Protocol.Shadowsocks -> "shadowsocks"
             Protocol.Socks -> "socks"
+            Protocol.Hysteria2 -> "hysteria"
         })
         put("settings", when (server.protocol) {
             Protocol.VLESS, Protocol.VMess -> buildJsonObject {
@@ -646,6 +688,13 @@ object XrayCore {
                     })
                 })
             }
+
+            // HysteriaClientConfig: version обязан быть 2, auth живёт в транспорте.
+            Protocol.Hysteria2 -> buildJsonObject {
+                put("version", 2)
+                put("address", server.address)
+                put("port", server.port)
+            }
         })
         // поток из подписки (xray JSON) переносим как есть: там padding/host/extra, которые нельзя восстановить из URI
         put("streamSettings", rawStream(server) ?: buildStreamSettings(server))
@@ -659,6 +708,34 @@ object XrayCore {
     }
 
     private fun buildStreamSettings(server: Server): JsonObject = buildJsonObject {
+        if (server.protocol == Protocol.Hysteria2) {
+            put("network", "hysteria")
+            // Транспорт hysteria без TLS не стартует (dialer: "tls config is nil").
+            put("security", "tls")
+            put("tlsSettings", buildJsonObject {
+                put("serverName", server.sni.ifBlank { server.address })
+                if (server.allowInsecure) put("allowInsecure", true)
+                putAlpn(server.alpn.ifBlank { "h3" })
+            })
+            put("hysteriaSettings", buildJsonObject {
+                put("version", 2)
+                put("auth", server.password)
+                put("udpIdleTimeout", 60)
+            })
+            // obfs hysteria2 = маска salamander поверх QUIC-UDP (finalmask).
+            if (server.obfs.equals("salamander", ignoreCase = true) && server.obfsPassword.isNotBlank()) {
+                put("finalmask", buildJsonObject {
+                    put("udp", buildJsonArray {
+                        add(buildJsonObject {
+                            put("type", "salamander")
+                            put("settings", buildJsonObject { put("password", server.obfsPassword) })
+                        })
+                    })
+                })
+            }
+            return@buildJsonObject
+        }
+
         val network = when (val n = server.network.lowercase()) {
             "h2" -> "http"
             "tcp", "ws", "grpc", "http", "xhttp" -> n

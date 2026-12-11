@@ -18,6 +18,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -157,6 +158,33 @@ fun LogsScreen(model: AppModel, onBack: () -> Unit) {
                         checked = model.settings.verboseLogging,
                         onCheckedChange = ::onVerboseChange,
                     )
+                }
+            }
+
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.65f),
+                    contentColor = MaterialTheme.colorScheme.onSurface,
+                )
+            ) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                    Text("Хранить журнал", style = MaterialTheme.typography.bodyLarge)
+                    Row(
+                        modifier = Modifier.padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        listOf(1, 3, 7, 14, 30).forEach { days ->
+                            FilterChip(
+                                selected = model.settings.logRetentionDays == days,
+                                onClick = {
+                                    model.updateSettings { s -> s.copy(logRetentionDays = days) }
+                                    AppLog.setRetentionDays(days)
+                                    model.toast = "Журнал хранится $days дн."
+                                },
+                                label = { Text("$days д") },
+                            )
+                        }
+                    }
                 }
             }
 
