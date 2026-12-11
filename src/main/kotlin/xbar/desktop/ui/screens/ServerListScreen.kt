@@ -799,6 +799,7 @@ private fun ProviderCard(
                         text = announce.orEmpty(),
                         style = MaterialTheme.typography.labelSmall,
                         color = mainTextColor(colors.onSurface),
+                        textAlign = TextAlign.Center,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
