@@ -1,4 +1,4 @@
-﻿# X-BAR — Android parity: Activity, Connection screen, starfield, themes
+# X-BAR — Android parity: Activity, Connection screen, starfield, themes
 
 Источник: `C:\X-BAR\app\src\main\` (только чтение; `C:\X-BAR\_backup` игнорировался). Все факты — с указанием файла и строки. Ничего в `C:\X-BAR` не изменялось.
 
