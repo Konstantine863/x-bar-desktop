@@ -26,7 +26,7 @@ This document adapts the xbar-release rules to the desktop repository. English c
 3. Wait for all three checks on the desktop repository:
    - **Build & unit tests** — `gradlew test`.
    - **Distributable smoke** — `createDistributable` and the image layout (X-BAR.exe, runtime, app jars).
-   - **Release metadata** — version in `build.gradle.kts` equals `AppVersion.kt`, `docs/releases/v<version>.md` exists and is bilingual.
+   - **Release metadata** — `scripts/ci/Test-CiWorkflow.ps1` checks that the version in `build.gradle.kts` equals `AppVersion.kt`, every `docs/releases/v<version>.md` is bilingual, the workflows keep the three check names, and a release branch or tag matches the version.
 4. A red check is never merged. An infrastructure failure is fixed with a retry or an assume-style skip, never by weakening an assertion.
 5. Merge only with a merge commit: `merge_method: "merge"`. Never squash, never rebase.
 6. After the merge: `git checkout main && git pull`, the tree must be clean.
@@ -93,7 +93,7 @@ Release notes structure: what's new, thematic blocks, a files table with SHA-256
 3. Дождаться трёх чеков десктопного репозитория:
    - **Build & unit tests** — `gradlew test`.
    - **Distributable smoke** — `createDistributable` и состав образа (X-BAR.exe, runtime, jar-файлы приложения).
-   - **Release metadata** — версия в `build.gradle.kts` совпадает с `AppVersion.kt`, файл `docs/releases/v<version>.md` существует и двуязычен.
+   - **Release metadata** — `scripts/ci/Test-CiWorkflow.ps1` проверяет, что версия в `build.gradle.kts` совпадает с `AppVersion.kt`, каждый `docs/releases/v<version>.md` двуязычен, в workflow остаются три имени чеков, а релизная ветка или тег совпадает с версией.
 4. Красный чек не мержится. Инфраструктурное падение лечится повтором или assume-пропуском, но не ослаблением проверки.
 5. Мерж только merge-коммитом: `merge_method: "merge"`. Никакого squash и rebase.
 6. После мержа: `git checkout main && git pull`, дерево должно быть чистым.

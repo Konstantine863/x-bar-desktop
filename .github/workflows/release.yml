@@ -27,38 +27,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Check tag, version and release notes
+      - name: Run CI workflow tests
+        if: startsWith(github.ref, 'refs/tags/')
+        shell: pwsh
+        run: ./scripts/ci/Test-CiWorkflow.ps1 -Tag
+
+      - name: Prepare the release body
         if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: |
           $version = (Select-String -Path build.gradle.kts -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
-          $tag = $env:GITHUB_REF_NAME
-          if ($tag -ne "v$version") {
-            Write-Error "Tag $tag does not match version $version in build.gradle.kts"
-            exit 1
-          }
-          $notes = "docs/releases/v$version.md"
-          if (-not (Test-Path $notes)) {
-            Write-Error "Missing release notes: $notes"
-            exit 1
-          }
-          $text = [IO.File]::ReadAllText((Resolve-Path $notes), [Text.Encoding]::UTF8)
-          $lines = $text -split "`r?`n"
-          if ($lines[0] -ne "## What's new in $version") {
-            Write-Error "First line of $notes must be: ## What's new in $version"
-            exit 1
-          }
-          $separator = [Array]::IndexOf($lines, "---")
-          if ($separator -lt 1) {
-            Write-Error "Release notes must separate English and Russian with a --- line"
-            exit 1
-          }
-          if (-not ($lines[($separator + 1)..($lines.Length - 1)] | Where-Object { $_ -like "## *" })) {
-            Write-Error "Release notes must contain a Russian section after ---"
-            exit 1
-          }
           [IO.File]::AppendAllText($env:GITHUB_ENV, "VERSION=$version`n")
-          Copy-Item $notes release-body.md
+          Copy-Item "docs/releases/v$version.md" release-body.md
 
       - name: Build MSI and portable zip
         shell: pwsh
