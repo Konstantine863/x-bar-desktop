@@ -84,7 +84,7 @@ specs/                артефакты спек-кита: spec.md, plan.md, ta
 
 ## CI и релизы
 
-Каждый push в `main` и каждый pull request запускают [`ci.yml`](.github/workflows/ci.yml): Windows, JDK 21 и три обязательных чека — **Build & unit tests** (`gradlew test`), **Distributable smoke** (`createDistributable` и состав образа) и **Release metadata** (версия и файл заметок). Значок CI — в шапке README.
+Каждый push в `main` и каждый pull request запускают [`ci.yml`](.github/workflows/ci.yml): Windows, JDK 21 и три обязательных чека — **Build & unit tests** (`gradlew test`), **Distributable smoke** (`createDistributable` и состав образа) и **Release metadata** (тесты контракта CI из [`scripts/ci/Test-CiWorkflow.ps1`](scripts/ci/Test-CiWorkflow.ps1): версия, двуязычные заметки, имена чеков, ветка/тег). Значок CI — в шапке README.
 
 `main` защищён: прямые push запрещены, изменения идут через ветку и pull request, мерж только merge-коммитом. Полные правила — [docs/AGENT-WORKFLOW.md](docs/AGENT-WORKFLOW.md).
 
