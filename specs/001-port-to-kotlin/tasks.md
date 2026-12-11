@@ -262,9 +262,3 @@ MVP = Phase 1 + Phase 2 + US1 (T001–T040): подписка, провайде�
 
 
 ## Инкремент 6 — надёжная установка обновления 1.0.3 (2026-12-12)
-
-- [x] T125 [US3] В src/main/kotlin/xbar/desktop/core/UpdateInstaller.kt добавить `buildUpdateHelperScript` (BOM, `Start-Process -Verb RunAs`, проверка кода и версии, `update-result.txt`), `installerVersion`, `isStaleInstaller`, `parseInstallResult`
-- [x] T126 [US3] В src/main/kotlin/xbar/desktop/model/AppModel.kt писать helper с BOM, проверять устаревший установщик, показывать результат установки при старте
-- [x] T127 [US3] В src/test/kotlin/xbar/desktop/core/UpdateInstallerTest.kt добавить тесты версии, stale, разбора результата и helper-скрипта
-- [x] T128 [US3] Поднять версию до 1.0.3, добавить docs/releases/1.0.3.md, обновить README.md и plan.md
-- [ ] T129 [US3] Живой прогон: установить 1.0.3 вручную, затем проверить автообновление на следующем релизе (UAC, результат, версия)

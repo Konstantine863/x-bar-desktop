@@ -1,5 +1,6 @@
 package xbar.desktop.core
 
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -36,6 +37,14 @@ class UpdateInstallerTest {
     }
 
     @Test
+    fun portableTargetIsEverythingOutsideProgramFiles() {
+        val installed = File(System.getenv("ProgramFiles") ?: "C:\\Program Files", "X-BAR\\X-BAR.exe").path
+        assertNull(portableTargetDir(installed))
+        val portable = portableTargetDir("C:\\X-BAR\\run\\X-BAR\\X-BAR.exe")
+        assertTrue(portable != null && portable.endsWith("X-BAR"))
+    }
+
+    @Test
     fun helperScriptQuotesPathAndReportsResult() {
         val script = buildUpdateHelperScript(
             pid = 42,
@@ -51,5 +60,19 @@ class UpdateInstallerTest {
         assertTrue(script.contains("\$version = '1.0.3'"))
         assertTrue(script.contains("Start-Process -FilePath 'C:\\X-BAR\\X-BAR.exe'"))
         assertFalse(script.contains("ArgumentList '/i',"))
+    }
+
+    @Test
+    fun portableHelperCopiesInstalledFilesBack() {
+        val script = buildUpdateHelperScript(
+            pid = 42,
+            msiPath = "C:\\Temp\\X-BAR-1.0.3.msi",
+            exePath = "C:\\X-BAR\\run\\X-BAR\\X-BAR.exe",
+            version = "1.0.3",
+            resultPath = "C:\\Temp\\update-result.txt",
+            portableTarget = "C:\\X-BAR\\run\\X-BAR",
+        )
+        assertTrue(script.contains("Copy-Item -Destination 'C:\\X-BAR\\run\\X-BAR'"))
+        assertTrue(script.contains("Join-Path 'C:\\X-BAR\\run\\X-BAR' 'X-BAR.exe'"))
     }
 }

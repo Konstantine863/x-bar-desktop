@@ -32,6 +32,7 @@ import xbar.desktop.core.buildUpdateHelperScript
 import xbar.desktop.core.installerVersion
 import xbar.desktop.core.isStaleInstaller
 import xbar.desktop.core.parseInstallResult
+import xbar.desktop.core.portableTargetDir
 import xbar.desktop.data.AppLog
 import xbar.desktop.data.BackupManager
 import xbar.desktop.data.Paths
@@ -825,7 +826,7 @@ class AppModel(initial: Profile = Profiles.load()) {
             return
         }
         val targetVersion = version ?: AppVersion.VERSION
-        val ok = runCatching { launchUpdateHelper(file, exePath, targetVersion) }
+        val ok = runCatching { launchUpdateHelper(file, exePath, targetVersion, portableTargetDir(exePath)) }
             .onFailure { AppLog.e("Update", "Помощник установки не запущен", it) }
             .isSuccess
         if (ok) {
@@ -836,12 +837,12 @@ class AppModel(initial: Profile = Profiles.load()) {
         }
     }
 
-    private fun launchUpdateHelper(msi: java.io.File, exePath: String, version: String) {
+    private fun launchUpdateHelper(msi: java.io.File, exePath: String, version: String, portableTarget: String?) {
         val pid = ProcessHandle.current().pid()
         val script = Paths.updatesDir.resolve("install-update.ps1")
         val result = Paths.updatesDir.resolve("update-result.txt")
         java.nio.file.Files.createDirectories(script.parent)
-        val text = buildUpdateHelperScript(pid, msi.absolutePath, exePath, version, result.toString())
+        val text = buildUpdateHelperScript(pid, msi.absolutePath, exePath, version, result.toString(), portableTarget)
         // BOM обязателен: PowerShell 5.1 иначе читает кириллицу в пути как ANSI.
         java.nio.file.Files.writeString(script, "\uFEFF" + text, Charsets.UTF_8)
         runCatching { java.nio.file.Files.deleteIfExists(result) }
