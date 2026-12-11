@@ -286,3 +286,10 @@ MVP = Phase 1 + Phase 2 + US1 (T001–T040): подписка, провайде�
 
 - `src/main/kotlin/xbar/desktop/Main.kt`: `LaunchedEffect(titleBarDark)` вызывает `TitleBar.applyDarkMode(window, titleBarDark)` (до 10 попыток по 100 мс, пока окно не создано); экранный переключатель обёрнут в `AnimatedContent` с `slideInHorizontally`/`fadeIn` 240 мс и обратным `slideOutHorizontally`/`fadeOut` 180 мс; направление — по порядку `Screen.ordinal`; `ToastHost` вынесен за пределы анимации.
 - Проверка: `gradlew.bat test` — 93 теста, падений 0; `createDistributable` собран; в `run\X-BAR\app` разложен `X-BAR-desktop-1.0.0-1c58dbdae9a21b6cda8341064975c.jar` (старый d141baa… удалён), `X-BAR.cfg` указывает на него. Заголовок окна тёмный (пиксель 32,32,32); переход «Настройки → назад» снят с экрана на 70 мс — оба экрана смещены и полупрозрачны.
+
+## Первый публичный релиз 1.0.0 (2026-12-11)
+
+- Репозиторий: https://github.com/Konstantine863/x-bar-desktop, ветка `main`, коммит `5d10f44`, аннотированный тег `v1.0.0`.
+- GitHub Release 1.0.0: `X-BAR-1.0.0.msi` (SHA-256 `61AC6465A351D4986EA0C9ABF44932135E4544E59FF89460F67CFD2359117830`), `X-BAR-1.0.0-win-x64-portable.zip` (SHA-256 `65F205045475AA3AE932D56CFF978C46709B619BC6FFEECB6A140945DCA822B9`).
+- `Settings.repoUrl` по умолчанию и ссылки «О приложении» переведены на `x-bar-desktop`; сохранённый адрес Android-репозитория мигрирует при чтении профиля (`Settings.LEGACY_REPO_URL` → `DEFAULT_REPO_URL`), пользовательский адрес не трогается.
+- Проверка: 94 теста, 0 падений; `packageMsi`/`portableZip`/`release` собраны из тега; портативный образ запущен и закрыт, процессов X-BAR/xray не осталось.

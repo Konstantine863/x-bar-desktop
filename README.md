@@ -2,7 +2,7 @@
 
 Windows-клиент доступа к сети через Xray: одна подписка, один провайдер, интерфейс на Compose Desktop.
 Порт Android-клиента [X-BAR](https://github.com/Konstantine863/x-bar) на нативный стек Windows.
-Репозиторий и релизы: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop).
+Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), первый релиз — [v1.0.0](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.0).
 
 Состояние: туннель через `xray.exe` (прокси и TUN), подписки, пинг и трафик, трей, проверка обновлений, «Прокси для приложений» правилами ядра по процессам, помощник с локальной моделью (скачивается по требованию и в сборку не входит).
 Рамка проекта и принципы — [.specify/memory/constitution.md](.specify/memory/constitution.md), спеки — в `specs/`.
