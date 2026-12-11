@@ -395,13 +395,16 @@ private fun SettingsContent(
                     HorizontalDivider()
                     Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
                         Text("Тайминг автообновления", style = MaterialTheme.typography.bodyLarge)
+                        // Интервал из подписки может быть вне списка — тогда выбран пункт «Из подписки».
+                        val autoInterval = settings.autoUpdateMinutes
+                            .takeIf { it == 15 || it == 60 || it == 240 } ?: 0
                         listOf(
                             0 to "Из подписки",
                             15 to "Каждые 15 минут",
                             60 to "Каждый час",
                             240 to "Каждые 4 часа",
                         ).forEach { (minutes, label) ->
-                            SettingsRadioRow(title = label, selected = settings.autoUpdateMinutes == minutes) {
+                            SettingsRadioRow(title = label, selected = autoInterval == minutes) {
                                 model.updateSettings { s -> s.copy(autoUpdateMinutes = minutes) }
                             }
                         }

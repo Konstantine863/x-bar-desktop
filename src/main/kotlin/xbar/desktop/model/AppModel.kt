@@ -184,6 +184,7 @@ class AppModel(initial: Profile = Profiles.load()) {
                     selectedProvider = id,
                 )
                 persist()
+                updateSettings { s -> SettingsMerge.applySubscriptionSettings(s, provider) }
                 AppLog.i("Providers", "Добавлен провайдер " + provider.title + ": узлов " + loaded.size)
                 toast = "Подписка сохранена"
             }
@@ -248,6 +249,9 @@ class AppModel(initial: Profile = Profiles.load()) {
                             loaded.map { it.copy(providerId = providerId) },
                     )
                     persist()
+                    // Ключи подписки применяются к сохранённым настройкам при каждом обновлении
+                    // (как на Android): подписка — источник истины, пропавший ключ оставляет значение.
+                    updateSettings { s -> SettingsMerge.applySubscriptionSettings(s, updated) }
                     AppLog.i("Providers", "Обновлён провайдер " + updated.title + ": узлов " + loaded.size)
                     if (settings.pingOnUpdate) pingAll(providerId)
                 }

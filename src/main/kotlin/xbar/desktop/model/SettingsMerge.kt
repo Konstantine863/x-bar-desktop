@@ -1,5 +1,7 @@
 package xbar.desktop.model
 
+import xbar.desktop.data.Settings
+
 /**
  * Слияние локальных настроек с параметрами подписки — как SettingsMerge на Android.
  * Правило везде одно: явный выбор пользователя важнее подписки, подписка важнее умолчания.
@@ -19,6 +21,17 @@ object SettingsMerge {
 
     /** Значения subscriptions-sort-type, которые понимает клиент (как на Android). */
     fun subscriptionSort(raw: String?): String? = when (raw?.trim()?.lowercase()) {
+        SORT_ALPHABET -> SORT_ALPHABET
+        SORT_PING -> SORT_PING
+        else -> null
+    }
+
+    /**
+     * Значение для сохранения: служебный `without` — тоже значение подписки
+     * (переключатель встаёт на «Без сортировки»), но в строке «из подписки» не показывается.
+     */
+    fun subscriptionSortValue(raw: String?): String? = when (raw?.trim()?.lowercase()) {
+        SORT_WITHOUT -> SORT_WITHOUT
         SORT_ALPHABET -> SORT_ALPHABET
         SORT_PING -> SORT_PING
         else -> null
@@ -64,6 +77,66 @@ object SettingsMerge {
         userChoice > 0 -> userChoice
         subscription > 0 -> subscription
         else -> 0
+    }
+
+
+    /**
+     * Применяет настройки, переданные подпиской, к сохранённым значениям.
+     * Вызывается после каждого обновления (кнопка, таймер, смена ссылки, добавление):
+     * подписка — источник истины, пропавший ключ оставляет последнее применённое значение.
+     * Явный выбор пользователя сохраняется до следующего обновления (как на Android).
+     */
+    fun applySubscriptionSettings(settings: Settings, provider: Provider): Settings {
+        var next = settings
+
+        provider.param(Managed.SUBSCRIPTIONS_SORT_TYPE)
+            ?.takeIf { provider.isParamEnabled(Managed.SUBSCRIPTIONS_SORT_TYPE) }
+            ?.let(::subscriptionSortValue)
+            ?.let { next = next.copy(sortType = it, sortTypeExplicit = true) }
+
+        subscriptionPingMethod(provider.param(Managed.PING_TYPE))
+            ?.let { next = next.copy(pingMethod = it, pingMethodExplicit = true) }
+
+        provider.param(Managed.PING_RESULT)
+            ?.takeIf { provider.isParamEnabled(Managed.PING_RESULT) }
+            ?.let(::subscriptionPingResult)
+            ?.let { next = next.copy(pingResult = it, pingResultExplicit = true) }
+
+        provider.param(Managed.SUBSCRIPTIONS_COLLAPSE)
+            ?.takeIf { provider.isParamEnabled(Managed.SUBSCRIPTIONS_COLLAPSE) }
+            ?.let {
+                next = next.copy(
+                    collapseProviders = provider.paramBool(Managed.SUBSCRIPTIONS_COLLAPSE),
+                    collapseProvidersExplicit = true,
+                )
+            }
+
+        provider.param(Managed.SUBSCRIPTION_PING_ON_OPEN)
+            ?.takeIf { provider.isParamEnabled(Managed.SUBSCRIPTION_PING_ON_OPEN) }
+            ?.let { next = next.copy(pingOnOpen = provider.paramBool(Managed.SUBSCRIPTION_PING_ON_OPEN)) }
+
+        provider.param(Managed.PER_APP_MODE)
+            ?.takeIf { provider.isParamEnabled(Managed.PER_APP_MODE) }
+            ?.trim()?.lowercase()
+            ?.takeIf { it == PER_APP_ON || it == PER_APP_BYPASS || it == PER_APP_OFF }
+            ?.let { next = next.copy(perAppMode = it, perAppChosen = true) }
+
+        provider.param(Managed.PER_APP_LIST)
+            ?.let { next = next.copy(perAppList = splitCsv(it), perAppChosen = true) }
+
+        provider.param(Managed.PER_APP_BYPASS)
+            ?.takeIf { provider.isParamEnabled(Managed.PER_APP_BYPASS) }
+            ?.let {
+                next = next.copy(
+                    perAppInvert = provider.paramBool(Managed.PER_APP_BYPASS),
+                    perAppChosen = true,
+                )
+            }
+
+        if (providerAutoUpdates(provider)) {
+            next = next.copy(autoUpdateMinutes = provider.updateIntervalMinutes)
+        }
+        return next
     }
 
     data class PerAppPlan(val mode: String, val list: List<String>, val invert: Boolean)

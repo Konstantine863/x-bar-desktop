@@ -1,5 +1,6 @@
 package xbar.desktop.model
 
+import xbar.desktop.data.Settings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -107,6 +108,64 @@ class SettingsMergeTest {
             ),
         )
         assertNull(SettingsMerge.perAppFromSubscription(provider(Managed.PER_APP_MODE to "weird", Managed.PER_APP_LIST to "chrome")))
+    }
+
+
+    @Test
+    fun applySubscriptionSettingsWritesTransmittedKeys() {
+        val provider = provider(
+            Managed.SUBSCRIPTIONS_SORT_TYPE to "alphabet",
+            Managed.PING_TYPE to "icmp",
+            Managed.PING_RESULT to "icon",
+            Managed.SUBSCRIPTIONS_COLLAPSE to "0",
+            Managed.SUBSCRIPTION_PING_ON_OPEN to "1",
+            Managed.PER_APP_MODE to "on",
+            Managed.PER_APP_LIST to "chrome, telegram",
+            Managed.PER_APP_BYPASS to "1",
+            interval = 30,
+        )
+        val next = SettingsMerge.applySubscriptionSettings(Settings(), provider)
+        assertEquals("alphabet", next.sortType)
+        assertTrue(next.sortTypeExplicit)
+        assertEquals("icmp", next.pingMethod)
+        assertTrue(next.pingMethodExplicit)
+        assertEquals("icon", next.pingResult)
+        assertTrue(next.pingResultExplicit)
+        assertFalse(next.collapseProviders)
+        assertTrue(next.collapseProvidersExplicit)
+        assertTrue(next.pingOnOpen)
+        assertEquals("on", next.perAppMode)
+        assertEquals(listOf("chrome", "telegram"), next.perAppList)
+        assertTrue(next.perAppInvert)
+        assertTrue(next.perAppChosen)
+        assertEquals(30, next.autoUpdateMinutes)
+    }
+
+    @Test
+    fun applySubscriptionSettingsKeepsLastValueWhenKeyDisappears() {
+        val stored = Settings(
+            sortType = "ping",
+            sortTypeExplicit = true,
+            pingMethod = "tcp",
+            pingMethodExplicit = true,
+            autoUpdateMinutes = 60,
+        )
+        assertEquals(stored, SettingsMerge.applySubscriptionSettings(stored, provider()))
+    }
+
+    @Test
+    fun applySubscriptionAcceptsWithoutAndSkipsDisabledKeys() {
+        val next = SettingsMerge.applySubscriptionSettings(
+            Settings(),
+            provider(
+                Managed.SUBSCRIPTIONS_SORT_TYPE to "without",
+                Managed.PING_RESULT to "icon",
+            ).copy(disabledParams = listOf(Managed.PING_RESULT)),
+        )
+        assertEquals("without", next.sortType)
+        assertTrue(next.sortTypeExplicit)
+        assertEquals("time", next.pingResult)
+        assertFalse(next.pingResultExplicit)
     }
 
     @Test
