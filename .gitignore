@@ -1,0 +1,31 @@
+# Gradle / JVM
+.gradle/
+build/
+out/
+.kotlin/
+*.class
+
+# IDE
+.idea/
+*.iml
+*.ipr
+*.iws
+.vscode/
+local.properties
+
+# OS
+Thumbs.db
+.DS_Store
+
+# Готовые дистрибутивы (MSI + портативный архив) и разложенный образ
+/dist/
+/run/
+
+# Локальные данные, логи, сессии инструментов
+*.log
+logs/
+.dsh/
+
+# Секреты и локальные входные данные: подписка с токеном, окружение
+/sub*.txt
+.env*

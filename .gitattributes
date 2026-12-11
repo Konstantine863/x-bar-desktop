@@ -1,0 +1,16 @@
+# Нормализация переводов строк
+* text=auto eol=lf
+
+# Windows-скрипты должны остаться с CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Бинарники — без преобразований и без текстовых диффов
+*.exe binary
+*.dll binary
+*.dat binary
+*.zip binary
+*.msi binary
+*.png binary
+*.ico binary

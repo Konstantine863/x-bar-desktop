@@ -1,0 +1,435 @@
+package xbar.desktop.core
+
+import java.io.IOException
+import java.net.HttpURLConnection
+import java.net.ServerSocket
+import java.net.URL
+import java.nio.file.FileVisitResult
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.BasicFileAttributes
+import java.util.concurrent.TimeUnit
+import java.util.zip.ZipInputStream
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import xbar.desktop.data.AppLog
+import xbar.desktop.data.Paths
+import kotlin.coroutines.coroutineContext
+
+/**
+ * Локальная модель помощника (FR-041, FR-063, FR-064): модель и llama.cpp НЕ входят в сборку,
+ * их скачивает пользователь по команде. Сеть — только по явной команде.
+ */
+object AssistantModel {
+    private const val TAG = "Assistant"
+    private const val PORT_FIRST = 18080
+    private const val PORT_LAST = 18089
+    private const val HEALTH_WAIT_MS = 30_000L
+    private const val CHAT_TIMEOUT_MS = 120_000
+
+    /** Каталог моделей (статический, без сети) и оценка размера для подписи. */
+    data class Model(val id: String, val label: String, val file: String, val approxBytes: Long)
+
+    val models = listOf(
+        Model("0.5b", "0,5B — быстрая", "qwen2.5-0.5b-instruct-q4_k_m.gguf", 420_000_000L),
+        Model("1.5b", "1,5B — средняя", "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1_120_000_000L),
+        Model("3b", "3B — умнее", "qwen2.5-3b-instruct-q4_k_m.gguf", 2_000_000_000L),
+    )
+
+    fun model(id: String): Model = models.firstOrNull { it.id == id } ?: models.first()
+
+    /** Переопределяется тестом: реальный каталог — %APPDATA%\X-BAR\assistant. */
+    internal var root: Path = Paths.assistantDir
+
+    private val modelsDir: Path get() = root.resolve("models")
+    private val binDir: Path get() = root.resolve("bin")
+    private val logFile: Path get() = root.resolve("llama-server.log")
+
+    fun modelPath(id: String): Path = modelsDir.resolve(model(id).file)
+
+    fun isReady(id: String): Boolean = runCatching {
+        val file = modelPath(id)
+        Files.isRegularFile(file) && Files.size(file) > 0L
+    }.getOrDefault(false)
+
+    sealed interface Status {
+        data object NotInstalled : Status
+        data class Downloading(val received: Long, val total: Long?) : Status
+        data object Ready : Status
+        data class Running(val port: Int) : Status
+        data class Failed(val message: String) : Status
+    }
+
+    @Volatile
+    var status: Status = Status.NotInstalled
+        private set
+
+    @Volatile
+    private var server: Process? = null
+
+    @Volatile
+    private var serverPort: Int = 0
+
+    val running: Boolean get() = server?.isAlive == true
+
+    /** Состояние для экрана: учитывает уже скачанный файл и живой сервер. */
+    fun currentStatus(modelId: String): Status {
+        val live = server
+        if (live != null && live.isAlive) return Status.Running(serverPort)
+        if (isReady(modelId)) return Status.Ready
+        return status.takeIf { it is Status.Failed || it is Status.Downloading } ?: Status.NotInstalled
+    }
+
+    /**
+     * Скачать llama.cpp (если ещё нет) и файл модели. Отмена — CancellationException:
+     * .part удаляется, состояние возвращается в NotInstalled.
+     */
+    suspend fun download(modelId: String, onProgress: (Long, Long?) -> Unit = { _, _ -> }) =
+        withContext(Dispatchers.IO) {
+            try {
+                Files.createDirectories(modelsDir)
+                Files.createDirectories(binDir)
+                Files.createDirectories(root)
+                status = Status.Downloading(0, null)
+                ensureServerBinary(onProgress)
+                val model = model(modelId)
+                val target = modelsDir.resolve(model.file)
+                val part = modelsDir.resolve(model.file + ".part")
+                if (Files.exists(part)) Files.delete(part)
+                val connection = (URL(modelUrl(model)).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 0
+                    instanceFollowRedirects = true
+                    setRequestProperty("User-Agent", "X-BAR")
+                }
+                try {
+                    val code = connection.responseCode
+                    if (code !in 200..299) throw IOException("Сервер загрузки ответил " + code + ". Попробуйте позже.")
+                    val total = connection.contentLengthLong.takeIf { it > 0L }
+                    var received = 0L
+                    connection.inputStream.use { input ->
+                        Files.newOutputStream(part).use { output ->
+                            val buffer = ByteArray(64 * 1024)
+                            while (true) {
+                                coroutineContext.ensureActive()
+                                val read = input.read(buffer)
+                                if (read < 0) break
+                                output.write(buffer, 0, read)
+                                received += read
+                                status = Status.Downloading(received, total)
+                                onProgress(received, total)
+                            }
+                        }
+                    }
+                    if (total != null && received != total) {
+                        Files.deleteIfExists(part)
+                        throw IOException("Размер загруженного файла не совпал")
+                    }
+                    Files.move(part, target, StandardCopyOption.REPLACE_EXISTING)
+                    status = Status.Ready
+                    AppLog.i(TAG, "[MODEL] скачана " + model.file + ", " + received + " Б")
+                } finally {
+                    connection.disconnect()
+                }
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                runCatching { Files.list(modelsDir).use { s -> s.filter { it.fileName.toString().endsWith(".part") }.forEach { Files.deleteIfExists(it) } } }
+                status = Status.NotInstalled
+                AppLog.i(TAG, "[MODEL] загрузка отменена")
+                throw e
+            } catch (e: Throwable) {
+                status = Status.Failed(friendlyError(e))
+                AppLog.e(TAG, "[MODEL] загрузка не удалась", e)
+            }
+        }
+
+    private fun friendlyError(e: Throwable): String {
+        val message = e.message.orEmpty()
+        return when {
+            e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException ->
+                "Нет доступа к сети. Проверьте подключение."
+            message.startsWith("Сервер загрузки") || message.startsWith("В архиве") || message.startsWith("Размер") -> message
+            else -> "Не удалось сохранить файл: " + (message.ifBlank { e.javaClass.simpleName }).take(160)
+        }
+    }
+
+    private fun modelUrl(model: Model): String {
+        val size = model.id
+        return "https://huggingface.co/Qwen/Qwen2.5-" + size + "-Instruct-GGUF/resolve/main/" + model.file
+    }
+
+    /** Бинарники llama.cpp: первый релиз со сборкой bin-win-cpu-x64.zip (у latest тега их нет). */
+    private suspend fun ensureServerBinary(onProgress: (Long, Long?) -> Unit) {
+        if (findServerExe() != null) return
+        status = Status.Downloading(0, null)
+        val releases = getText("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10")
+        val asset = pickWindowsAsset(releases) ?: throw IOException("Сервер загрузки ответил 404. Попробуйте позже.")
+        val zip = binDir.resolve("llama.cpp.zip")
+        downloadFile(asset, zip, onProgress)
+        try {
+            unzip(zip, binDir)
+        } finally {
+            Files.deleteIfExists(zip)
+        }
+        if (findServerExe() == null) throw IOException("В архиве нет llama-server.exe")
+        AppLog.i(TAG, "[MODEL] llama.cpp распакован в " + binDir)
+    }
+
+    /** Имя ассета CPU-сборки Windows в ответе GitHub API; null — подходящего релиза нет. */
+    internal fun pickWindowsAsset(releasesJson: String): String? = runCatching {
+        val regex = Regex("bin-win-cpu-x64\\.zip$")
+        Json.parseToJsonElement(releasesJson).jsonArray.forEach { release ->
+            val assets = (release.jsonObject["assets"] as? JsonArray) ?: return@forEach
+            assets.forEach { asset ->
+                val obj = asset.jsonObject
+                val name = obj["name"]?.jsonPrimitive?.content.orEmpty()
+                if (regex.containsMatchIn(name)) return obj["browser_download_url"]?.jsonPrimitive?.content
+            }
+        }
+        null
+    }.getOrNull()
+
+    private fun getText(url: String): String {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 30_000
+            setRequestProperty("User-Agent", "X-BAR")
+            setRequestProperty("Accept", "application/vnd.github+json")
+        }
+        try {
+            if (connection.responseCode !in 200..299) throw IOException("Сервер загрузки ответил " + connection.responseCode + ". Попробуйте позже.")
+            return connection.inputStream.bufferedReader().readText()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private suspend fun downloadFile(url: String, target: Path, onProgress: (Long, Long?) -> Unit) {
+        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 15_000
+            readTimeout = 0
+            instanceFollowRedirects = true
+            setRequestProperty("User-Agent", "X-BAR")
+        }
+        try {
+            if (connection.responseCode !in 200..299) throw IOException("Сервер загрузки ответил " + connection.responseCode + ". Попробуйте позже.")
+            val total = connection.contentLengthLong.takeIf { it > 0L }
+            var received = 0L
+            connection.inputStream.use { input ->
+                Files.newOutputStream(target).use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val read = input.read(buffer)
+                        if (read < 0) break
+                        output.write(buffer, 0, read)
+                        received += read
+                        status = Status.Downloading(received, total)
+                        onProgress(received, total)
+                    }
+                }
+            }
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private fun unzip(zip: Path, into: Path) {
+        ZipInputStream(Files.newInputStream(zip)).use { input ->
+            while (true) {
+                val entry = input.nextEntry ?: break
+                val out = into.resolve(entry.name).normalize()
+                if (!out.startsWith(into)) throw IOException("Некорректный архив")
+                if (entry.isDirectory) {
+                    Files.createDirectories(out)
+                } else {
+                    Files.createDirectories(out.parent)
+                    Files.copy(input, out, StandardCopyOption.REPLACE_EXISTING)
+                }
+                input.closeEntry()
+            }
+        }
+    }
+
+    /** llama-server.exe ищется рекурсивно: архивы llama.cpp кладут его на верхний уровень. */
+    private fun findServerExe(): Path? = runCatching {
+        if (!Files.isDirectory(binDir)) return null
+        var found: Path? = null
+        Files.walkFileTree(binDir, object : SimpleFileVisitor<Path>() {
+            override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
+                if (found == null && file.fileName.toString().equals("llama-server.exe", ignoreCase = true)) found = file
+                return FileVisitResult.CONTINUE
+            }
+        })
+        found
+    }.getOrNull()
+
+    /** Запуск сервера на первом свободном порту 18080…18089; повторный запуск гасит прежний. */
+    suspend fun startServer(modelId: String): Int? = withContext(Dispatchers.IO) {
+        stopServer()
+        val exe = findServerExe() ?: run {
+            status = Status.Failed("В архиве нет llama-server.exe")
+            return@withContext null
+        }
+        val file = modelPath(modelId)
+        if (!Files.isRegularFile(file) || Files.size(file) <= 0L) {
+            status = Status.Failed("Сначала скачайте модель")
+            return@withContext null
+        }
+        val port = freePort() ?: run {
+            status = Status.Failed("Нет свободного порта 18080–18089")
+            return@withContext null
+        }
+        val command = listOf(
+            exe.toString(), "-m", file.toString(),
+            "--host", "127.0.0.1", "--port", port.toString(),
+            "-c", "4096", "--no-webui",
+        )
+        val process = try {
+            ProcessBuilder(command)
+                .directory(exe.parent.toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.to(logFile.toFile()))
+                .start()
+        } catch (e: IOException) {
+            status = Status.Failed("Локальная модель не запустилась: " + (e.message ?: e.javaClass.simpleName))
+            return@withContext null
+        }
+        server = process
+        serverPort = port
+        val ready = waitHealth(port)
+        if (ready) {
+            server = process
+            serverPort = port
+            status = Status.Running(port)
+            AppLog.i(TAG, "[MODEL] сервер запущен на 127.0.0.1:" + port)
+            port
+        } else {
+            val last = lastLogLine()
+            process.destroyForcibly()
+            server = null
+            status = Status.Failed("Локальная модель не запустилась: " + last)
+            AppLog.w(TAG, "[MODEL] сервер не ответил: " + last)
+            null
+        }
+    }
+
+    private fun freePort(): Int? = (PORT_FIRST..PORT_LAST).firstOrNull { port ->
+        try {
+            ServerSocket(port).use { true }
+        } catch (_: IOException) {
+            false
+        }
+    }
+
+    private fun waitHealth(port: Int): Boolean {
+        val deadline = System.currentTimeMillis() + HEALTH_WAIT_MS
+        while (System.currentTimeMillis() < deadline) {
+            val process = server ?: return false
+            if (!process.isAlive) return false
+            if (health(port)) return true
+            Thread.sleep(300)
+        }
+        return false
+    }
+
+    private fun health(port: Int): Boolean = try {
+        val connection = (URL("http://127.0.0.1:" + port + "/health").openConnection() as HttpURLConnection).apply {
+            connectTimeout = 1_000
+            readTimeout = 1_000
+        }
+        try {
+            connection.responseCode in 200..299
+        } finally {
+            connection.disconnect()
+        }
+    } catch (_: Throwable) {
+        false
+    }
+
+    private fun lastLogLine(): String = runCatching {
+        Files.readAllLines(logFile).lastOrNull { it.isNotBlank() }?.take(160) ?: "нет журнала"
+    }.getOrDefault("нет журнала")
+
+    /** Остановить сервер и его дерево; ждать 3 с (вызывается и из shutdown). */
+    fun stopServer() {
+        val process = server ?: return
+        server = null
+        serverPort = 0
+        runCatching {
+            process.descendants().forEach { it.destroy() }
+            process.destroy()
+            if (!process.waitFor(3, TimeUnit.SECONDS)) {
+                process.descendants().forEach { it.destroyForcibly() }
+                process.destroyForcibly()
+            }
+        }
+        if (status is Status.Running) status = Status.Ready
+        AppLog.i(TAG, "[MODEL] сервер остановлен")
+    }
+
+    /** Удалить файл модели; работающий сервер сначала останавливается. */
+    fun deleteModel(modelId: String) {
+        stopServer()
+        runCatching { Files.deleteIfExists(modelPath(modelId)) }
+        status = Status.NotInstalled
+    }
+
+    /** Ответ модели; null — ошибка или модель не запущена (экран переходит на правила). */
+    suspend fun chat(question: String, context: String): String? = withContext(Dispatchers.IO) {
+        val port = serverPort
+        if (port <= 0 || !running) return@withContext null
+        val system = "Ты помощник VPN-клиента X-BAR на Windows. Отвечай по-русски, коротко и по делу. " +
+            "Опирайся на диагностику ниже; не выдумывай факты.\n" + context.take(3000)
+        val body = Json.encodeToString(
+            kotlinx.serialization.json.JsonObject.serializer(),
+            buildChatRequest(system, question),
+        )
+        try {
+            val connection = (URL("http://127.0.0.1:" + port + "/v1/chat/completions").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 5_000
+                readTimeout = CHAT_TIMEOUT_MS
+                doOutput = true
+                setRequestProperty("Content-Type", "application/json")
+            }
+            try {
+                connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+                if (connection.responseCode !in 200..299) return@withContext null
+                parseChatCompletion(connection.inputStream.bufferedReader().readText())
+            } finally {
+                connection.disconnect()
+            }
+        } catch (e: Throwable) {
+            AppLog.w(TAG, "[MODEL] чат не ответил: " + (e.message ?: e.javaClass.simpleName))
+            null
+        }
+    }
+
+    private fun buildChatRequest(system: String, question: String): JsonObject =
+        Json.parseToJsonElement(
+            "{\"model\":\"local\",\"temperature\":0.3,\"max_tokens\":512,\"stream\":false," +
+                "\"messages\":[{\"role\":\"system\",\"content\":" + quote(system) + "}," +
+                "{\"role\":\"user\",\"content\":" + quote(question) + "}]}",
+        ).jsonObject
+
+    private fun quote(text: String): String =
+        "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
+
+    /** choices[0].message.content, обрезанный до 4000 символов; null — нечитаемый ответ. */
+    internal fun parseChatCompletion(json: String): String? = runCatching {
+        val content = Json.parseToJsonElement(json).jsonObject
+            .getValue("choices").jsonArray.first().jsonObject
+            .getValue("message").jsonObject
+            .getValue("content").jsonPrimitive.content
+        content.trim().take(4000).takeIf { it.isNotEmpty() }
+    }.getOrNull()
+}

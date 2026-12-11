@@ -1,0 +1,34 @@
+X-BAR Desktop
+Copyright (C) 2026 VizorLabs
+
+This program is free software: you can redistribute it and/or modify it under
+the terms of the GNU General Public License as published by the Free Software
+Foundation, either version 3 of the License, or (at your option) any later
+version. See LICENSE for the full text.
+
+---
+
+This product bundles third-party software.
+
+Xray-core
+  Files:       core/xray.exe, core/geoip.dat, core/geosite.dat
+  Copyright:   Project X / XTLS (https://github.com/XTLS/Xray-core)
+  License:     Mozilla Public License 2.0 — core/LICENSE
+  Source:      https://github.com/XTLS/Xray-core
+
+Wintun
+  File:        core/wintun.dll
+  Copyright:   WireGuard LLC (https://www.wintun.net)
+  License:     Prebuilt Binaries License — core/LICENSE-Wintun
+  Use:         loaded dynamically through the Permitted API (wintun.h); the
+               license allows redistribution alongside software that uses the
+               DLL only through that API. The DLL itself is not modified.
+
+Kotlin standard library, Compose Multiplatform, Jetpack Compose
+  Copyright:   JetBrains s.r.o., Google LLC
+  License:     Apache License 2.0 — pulled by Gradle as dependencies
+
+Gradle Wrapper
+  Files:       gradlew, gradlew.bat, gradle/wrapper/*
+  Copyright:   Gradle Inc.
+  License:     Apache License 2.0
