@@ -305,3 +305,16 @@ MVP = Phase 1 + Phase 2 + US1 (T001–T040): подписка, провайде�
 - Тесты: `UpdateServiceTest` (+ разбор релиза, digest загрузки), `Hysteria2Test` (4), `AppLogRetentionTest` (2), `ProviderCollapseTest` (+2). Итог `gradlew.bat test` — 107 тестов, 0 падений.
 - Версия 1.0.1: `build.gradle.kts` (`version`, `packageVersion`), `ui/AppVersion.kt`; README — разделы «Обновления» и «Что перенесено из Android 1.0.12».
 - Не перенесено: AmneziaWG (нет нативного движка), Android-уведомления, 8 моделей/ARM-модели помощника, перезапись настроек подпиской при обновлении (на десктопе приоритет ручного выбора).
+
+## Инкремент 5 — 1.0.2 (2026-12-12)
+
+- [x] T118 [US1] В src/main/kotlin/xbar/desktop/ui/screens/ServerListScreen.kt выровнять текст объявления провайдера по центру (`TextAlign.Center` при `fillMaxWidth`)
+- [x] T119 [US2] В src/main/kotlin/xbar/desktop/model/SettingsMerge.kt добавить `applySubscriptionSettings(settings, provider)` и `subscriptionSortValue`; вызывать из `addProvider` и `refreshProvider` в src/main/kotlin/xbar/desktop/model/AppModel.kt после persist
+- [x] T120 [US2] В src/main/kotlin/xbar/desktop/ui/screens/SettingsScreen.kt показывать интервал подписки вне 15/60/240 как «Из подписки»
+- [x] T121 [US2] В src/test/kotlin/xbar/desktop/model/SettingsMergeTest.kt добавить тесты записи ключей, сохранения отсутствующих ключей и `without`
+- [x] T122 [US3] Добавить `.github/workflows/ci.yml`, `.github/workflows/release.yml`, бейджи и разделы «CI и релизы»/«Релизы» в README.md; оформить коммиты как в Android (Conventional Commits + RU/EN)
+- [x] T123 [US3] Поднять версию до 1.0.2 в build.gradle.kts и src/main/kotlin/xbar/desktop/ui/AppVersion.kt, добавить docs/releases/1.0.2.md
+- [ ] T124 [US3] Живой прогон: 1.0.1 → проверка обновления → скачивание MSI 1.0.2 с проверкой SHA-256 → установка с UAC
+
+**Проверка**: `gradlew.bat test` — 110 тестов, 0 падений; `gradlew.bat release` — MSI и portable zip 1.0.2.
+

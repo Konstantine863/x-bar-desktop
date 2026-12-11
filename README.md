@@ -1,8 +1,14 @@
 # X-BAR Desktop
 
+![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&logoColor=white)
+![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)
+![Compose](https://img.shields.io/badge/Compose%20Desktop-Material%203-4285F4)
+![Version](https://img.shields.io/badge/version-1.0.2-A78BFA)
+[![CI](https://github.com/Konstantine863/x-bar-desktop/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Konstantine863/x-bar-desktop/actions/workflows/ci.yml)
+
 Windows-клиент доступа к сети через Xray: одна подписка, один провайдер, интерфейс на Compose Desktop.
 Порт Android-клиента [X-BAR](https://github.com/Konstantine863/x-bar) на нативный стек Windows.
-Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), релизы — [v1.0.1](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.1).
+Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), релизы — [v1.0.2](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.2).
 
 Состояние: туннель через `xray.exe` (прокси и TUN), подписки, пинг и трафик, трей, автообновление с установкой, Hysteria2 и фрагментация TLS, «Прокси для приложений» правилами ядра по процессам, помощник с локальной моделью (скачивается по требованию и в сборку не входит).
 Рамка проекта и принципы — [.specify/memory/constitution.md](.specify/memory/constitution.md), спеки — в `specs/`.
@@ -24,7 +30,7 @@ Windows-клиент доступа к сети через Xray: одна под
 - **Нативный интерфейс, а не веб-обёртка.** Kotlin + Compose Desktop: темы, акцент, размеры шрифта и окна, фиксация поверх окон, анимация переходов, флаги стран, трей, автозапуск. Анимации привязаны ко времени, поэтому на 120–200 Гц остаются плавными.
 - **Совместимость с Xray.** VLESS, VMess, Trojan, Shadowsocks, SOCKS, Hysteria2; TLS и REALITY, gRPC/WebSocket, фрагментация TLS-рукопожатия и остальные схемы `xray.exe` 26.11.9. Ядро обновляется отдельно от интерфейса.
 - **Обновления ставятся из приложения.** Раз в 6 часов (и по кнопке) проверяется последний релиз GitHub; MSI скачивается с проверкой SHA-256 и запускается установщик, после чего X-BAR перезапускается. Портативная сборка открывает установщик отдельным окном.
-- **Предсказуемость и приватность.** 107 модульных тестов, спецификация и конституция проекта, воспроизводимые MSI и portable-сборки, профиль локально в `%APPDATA%` с резервными копиями и валидацией настроек. Собственной телеметрии нет: сеть нужна для подписки, проверки обновлений и загрузки модели.
+- **Предсказуемость и приватность.** 110 модульных тестов, спецификация и конституция проекта, воспроизводимые MSI и portable-сборки, профиль локально в `%APPDATA%` с резервными копиями и валидацией настроек. Собственной телеметрии нет: сеть нужна для подписки, проверки обновлений и загрузки модели.
 
 **Ограничения:** MSI не подписан (SmartScreen предупредит), TUN требует администратора, установка обновления требует подтверждения UAC, модель помощника скачивается отдельно (~0,4–2 ГБ), AmneziaWG на десктопе не поддерживается (нужен отдельный движок).
 
@@ -36,7 +42,7 @@ Windows-клиент доступа к сети через Xray: одна под
 | UI | Compose Multiplatform Desktop 1.7.3 (Material 3) |
 | JDK | 21 (Gradle toolchain) |
 | Сборка | Gradle wrapper 9.6.0 |
-| Артефакт | MSI + портативный архив, `packageName = "X-BAR"`, версия 1.0.1 |
+| Артефакт | MSI + портативный архив, `packageName = "X-BAR"`, версия 1.0.2 |
 | Ядро | `core/xray.exe` (отдельный процесс), `core/wintun.dll` для TUN |
 
 ## Структура
@@ -64,8 +70,8 @@ specs/                артефакты спек-кита: spec.md, plan.md, ta
 ```powershell
 .\gradlew.bat run                 # запуск окна из исходников
 .\gradlew.bat createDistributable # портативная сборка: build/compose/binaries/main/app/X-BAR
-.\gradlew.bat packageMsi          # MSI: build/compose/binaries/main/msi/X-BAR-1.0.1.msi
-.\gradlew.bat test                # 107 тестов JUnit 5
+.\gradlew.bat packageMsi          # MSI: build/compose/binaries/main/msi/X-BAR-1.0.2.msi
+.\gradlew.bat test                # 110 тестов JUnit 5
 ```
 
 Особенности окружения:
@@ -76,14 +82,28 @@ specs/                артефакты спек-кита: spec.md, plan.md, ta
 - `androidx.*` резолвится из Google Maven (`google()`); `maven.pkg.jetbrains.space` больше не существует.
 - Первый запуск тянет дистрибутив Gradle 9.6.0 и зависимости Compose — нужна сеть.
 
+## CI и релизы
+
+Каждый push в `main` и каждый pull request запускают [`ci.yml`](.github/workflows/ci.yml): Windows, JDK 21, `gradlew test` и `createDistributable`. Значок CI — в шапке README.
+
+Релиз: версия поднимается в `build.gradle.kts` и `ui/AppVersion.kt`, заметки кладутся в `docs/releases/<version>.md`, ставится тег `vX.Y.Z`. [`release.yml`](.github/workflows/release.yml) проверяет совпадение тега и версии, собирает MSI и портативный архив, считает SHA-256 и публикует GitHub Release с этими файлами. MSI не подписывается — SmartScreen и UAC остаются.
+
 ## Готовые дистрибутивы
 
 `dist/` (в git не попадает):
 
 | Файл | Что внутри |
 | --- | --- |
-| `X-BAR-1.0.1.msi` | установщик, ~115 МБ, ставит в `Program Files\X-BAR` вместе с рантаймом JRE 21 |
-| `X-BAR-1.0.1-win-x64-portable.zip` | портативная сборка, ~113 МБ: распаковать и запустить `X-BAR\X-BAR.exe`, ставить не нужно |
+| `X-BAR-1.0.2.msi` | установщик, ~115 МБ, ставит в `Program Files\X-BAR` вместе с рантаймом JRE 21 |
+| `X-BAR-1.0.2-win-x64-portable.zip` | портативная сборка, ~113 МБ: распаковать и запустить `X-BAR\X-BAR.exe`, ставить не нужно |
+
+## Релизы
+
+| Версия | Что изменилось |
+| --- | --- |
+| [v1.0.2](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.2) | настройки подписки применяются при каждом обновлении; объявление провайдера по центру |
+| [v1.0.1](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.1) | автообновление с установкой MSI, Hysteria2, фрагментация TLS, локи подписки |
+| [v1.0.0](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.0) | первый публичный релиз |
 
 ## Компоненты ядра
 

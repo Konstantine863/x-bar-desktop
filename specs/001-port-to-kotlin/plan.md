@@ -225,3 +225,31 @@ scripts/shot.ps1                # DPI-aware снимок окна PrintWindow
 - `gradlew.bat test` — 107 тестов, падений 0 (добавлены разбор релиза, проверка digest загрузки, Hysteria2, фрагментация, блокировки, срок журнала).
 - `gradlew.bat packageMsi portableZip` — артефакты 1.0.1; портативный образ запускается.
 - Живая проверка обновления выполняется на GitHub Release 1.0.1 (установленная 1.0.0 должна увидеть 1.0.1).
+
+## Инкремент 5 — 1.0.2 (2026-12-12)
+
+**Запрос**: m06183 — «Поправь баг с объявлением по центру… Измени в новой версии и проверь после автообновление на пк. Также возьми пример оформления git у android приложения и оформи также».
+
+### Решения
+
+1. **Объявление провайдера** — `ui/screens/ServerListScreen.kt`: у текста `announce` появился `textAlign = TextAlign.Center`; `Column` уже центрировал содержимое, но `Text` растягивался на всю ширину и рисовал строки слева.
+2. **Настройки подписки** — `model/SettingsMerge.kt`: `applySubscriptionSettings(settings, provider)` пишет ключи подписки в сохранённые настройки при каждом обновлении (кнопка, таймер, смена URL, добавление); `AppModel.addProvider` и `refreshProvider` вызывают его после persist. `subscriptionSortValue` понимает `without`.
+3. **Интервал автообновления** — `ui/screens/SettingsScreen.kt`: значение вне 15/60/240 показывается как «Из подписки», а не сбрасывается на 15 минут.
+4. **Git как в Android** — `.github/workflows/ci.yml` (Windows, JDK 21, тесты и `createDistributable`), `.github/workflows/release.yml` (тег `vX.Y.Z` → проверка версии → MSI и zip → SHA-256 → GitHub Release), бейджи и разделы «CI и релизы»/«Релизы» в README; коммиты в стиле Conventional Commits с русским и английским описанием.
+
+### Файлы
+
+| Зона | Файл |
+|------|------|
+| Объявление | `ui/screens/ServerListScreen.kt` |
+| Подписка | `model/SettingsMerge.kt`, `model/AppModel.kt`, `ui/screens/SettingsScreen.kt` |
+| Тесты | `model/SettingsMergeTest.kt` |
+| Git/GitHub | `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `README.md`, `docs/releases/1.0.2.md` |
+| Версия | `build.gradle.kts`, `ui/AppVersion.kt` |
+
+### Проверка
+
+- `gradlew.bat test` — 110 тестов, падений 0.
+- `gradlew.bat release` — MSI и портативный архив 1.0.2 в `dist/`.
+- Живая проверка: 1.0.1 видит релиз 1.0.2 через GitHub API, скачивание MSI и SHA-256 совпадают.
+
