@@ -28,6 +28,10 @@ import xbar.desktop.core.toProvider
 import xbar.desktop.core.XrayConfig
 import xbar.desktop.core.UpdateService
 import xbar.desktop.core.XrayRunner
+import xbar.desktop.core.buildUpdateHelperScript
+import xbar.desktop.core.installerVersion
+import xbar.desktop.core.isStaleInstaller
+import xbar.desktop.core.parseInstallResult
 import xbar.desktop.data.AppLog
 import xbar.desktop.data.BackupManager
 import xbar.desktop.data.Paths
@@ -106,6 +110,7 @@ class AppModel(initial: Profile = Profiles.load()) {
 
     init {
         startAutoUpdateLoop()
+        reportInstallResult()
     }
 
     val activeServer: Server? get() = profile.servers.firstOrNull { it.id == activeServerId }
@@ -700,6 +705,9 @@ class AppModel(initial: Profile = Profiles.load()) {
     var updateReleaseUrl by mutableStateOf<String?>(null)
         private set
 
+    /** Версия из последнего ответа GitHub: нужна для проверки установщика перед запуском. */
+    private var updateVersion: String? = null
+
     /** Помощник установки запущен: приложению нужно выйти, иначе файлы заняты. */
     var exitForUpdate by mutableStateOf(false)
         private set
@@ -722,6 +730,7 @@ class AppModel(initial: Profile = Profiles.load()) {
         scope.launch {
             when (val result = UpdateService.check(settings.repoUrl, AppVersion.VERSION)) {
                 is UpdateService.CheckResult.Available -> {
+                    updateVersion = result.latest
                     updateReleaseUrl = result.releaseUrl
                     updateStatus = "Доступна версия " + result.latest + " · установлена " + AppVersion.VERSION
                     val asset = result.asset
@@ -732,6 +741,7 @@ class AppModel(initial: Profile = Profiles.load()) {
                     }
                 }
                 is UpdateService.CheckResult.UpToDate -> {
+                    updateVersion = null
                     updateReleaseUrl = null
                     updateReadyFile = null
                     updateProgress = 0f
@@ -790,8 +800,19 @@ class AppModel(initial: Profile = Profiles.load()) {
      */
     fun installUpdate() {
         val file = updateReadyFile
-        if (file == null || !file.exists()) {
+        if (file == null || !file.exists() || file.length() <= 0L) {
             updateStatus = "Установщик не найден — проверьте обновления ещё раз"
+            return
+        }
+        // Как isStaleArchive на Android: файл прошлого релиза ставить бессмысленно.
+        val version = updateVersion ?: installerVersion(file.name)
+        if (isStaleInstaller(version, AppVersion.VERSION)) {
+            AppLog.w("Update", "Установщик " + file.name + " не новее " + AppVersion.VERSION + " — удаляю и проверяю заново")
+            runCatching { file.delete() }
+            updateReadyFile = null
+            updateProgress = 0f
+            updateStatus = "Скачанный установщик не новее установленной версии — проверяю заново"
+            checkUpdates()
             return
         }
         val exePath = System.getProperty("jpackage.app-path")
@@ -803,7 +824,8 @@ class AppModel(initial: Profile = Profiles.load()) {
             updateStatus = if (ok) "Открыт установщик MSI — завершите установку в его окне" else "Не удалось запустить установщик"
             return
         }
-        val ok = runCatching { launchUpdateHelper(file, exePath) }
+        val targetVersion = version ?: AppVersion.VERSION
+        val ok = runCatching { launchUpdateHelper(file, exePath, targetVersion) }
             .onFailure { AppLog.e("Update", "Помощник установки не запущен", it) }
             .isSuccess
         if (ok) {
@@ -814,18 +836,15 @@ class AppModel(initial: Profile = Profiles.load()) {
         }
     }
 
-    private fun launchUpdateHelper(msi: java.io.File, exePath: String) {
+    private fun launchUpdateHelper(msi: java.io.File, exePath: String, version: String) {
         val pid = ProcessHandle.current().pid()
         val script = Paths.updatesDir.resolve("install-update.ps1")
-        fun quote(value: String) = "'" + value.replace("'", "''") + "'"
-        val text = buildString {
-            appendLine("while (Get-Process -Id " + pid + " -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 500 }")
-            appendLine("Start-Process -FilePath 'msiexec.exe' -ArgumentList '/i', " + quote(msi.absolutePath) + ", '/qb', '/norestart' -Wait")
-            appendLine("\$installed = Join-Path \$env:ProgramFiles 'X-BAR\\X-BAR.exe'")
-            appendLine("if (Test-Path \$installed) { Start-Process -FilePath \$installed } else { Start-Process -FilePath " + quote(exePath) + " }")
-        }
+        val result = Paths.updatesDir.resolve("update-result.txt")
         java.nio.file.Files.createDirectories(script.parent)
-        java.nio.file.Files.writeString(script, text, Charsets.UTF_8)
+        val text = buildUpdateHelperScript(pid, msi.absolutePath, exePath, version, result.toString())
+        // BOM обязателен: PowerShell 5.1 иначе читает кириллицу в пути как ANSI.
+        java.nio.file.Files.writeString(script, "\uFEFF" + text, Charsets.UTF_8)
+        runCatching { java.nio.file.Files.deleteIfExists(result) }
         ProcessBuilder(
             "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script.toString(),
         )
@@ -833,6 +852,26 @@ class AppModel(initial: Profile = Profiles.load()) {
             .redirectOutput(Paths.updatesDir.resolve("install-update.log").toFile())
             .start()
         AppLog.i("Update", "Помощник установки запущен: " + msi.name)
+    }
+
+    /** Сообщение после перезапуска: помощник пишет, установился ли MSI. */
+    private fun reportInstallResult() {
+        val file = Paths.updatesDir.resolve("update-result.txt")
+        if (!java.nio.file.Files.exists(file)) return
+        val parsed = runCatching { parseInstallResult(java.nio.file.Files.readString(file)) }.getOrNull()
+        runCatching { java.nio.file.Files.deleteIfExists(file) }
+        if (parsed == null) return
+        val message = if (parsed.ok) {
+            if (UpdateService.compareVersionNames(parsed.version, AppVersion.VERSION) <= 0) {
+                "X-BAR обновлён до " + parsed.version
+            } else {
+                "Установщик завершён — ожидалась версия " + parsed.version
+            }
+        } else {
+            "Обновление " + parsed.version + " не установилось (код " + parsed.code + ")"
+        }
+        AppLog.i("Update", message)
+        toast = message
     }
 
     private fun formatMegabytes(bytes: Long): String =

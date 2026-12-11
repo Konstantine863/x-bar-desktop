@@ -260,61 +260,11 @@ MVP = Phase 1 + Phase 2 + US1 (T001–T040): подписка, провайде�
 
 ## Инкремент 3 — ключи подписки (2026-12-11)
 
-Применены параметры app-management, которые раньше только показывались. Приоритет везде: ручной выбор > подписка > умолчание.
 
-- `model/SettingsMerge.kt` (новый): сортировка (`subscriptions-sort-type`), метод пинга (`ping-type`), результат пинга (`ping-result`), признак автообновления, минуты автообновления, `PerAppPlan` из `per-app-proxy-*`.
-- `data/ProfileStore.kt`: флаги `sort_type_explicit`, `ping_method_explicit`, `ping_result_explicit`, `per_app_chosen`; миграция старых профилей в `Profiles.load` (значение != умолчания и ключа `*_explicit` нет → явный выбор).
-- `ui/screens/SettingsScreen.kt`: «Сортировка» показывает эффективное значение; выбор пользователя ставит `sort_type_explicit`.
-- `ui/screens/TunnelScreens.kt`: `PingSettingsScreen` показывает эффективный тип пинга и ставит `ping_method_explicit`/`ping_result_explicit`; `AppProxyScreen` ставит `per_app_chosen`.
-- `ui/screens/ServerListScreen.kt`: сортировка групп по алгоритму подписки (алфавит/мин. пинг), иконка пинга по `ping-result`, интервал в шапке по правилам подписки, пинг при открытии списка (`ping-onopen-enabled` или своя настройка), автоподключение подписки один раз за запуск.
-- `model/AppModel.kt`: пинг при подключении/после обновления подписки, цикл автообновления раз в минуту с учётом `Profile-Update-Interval` и функции `auto_update`, `check-url-via-proxy` после подключения через SOCKS, метод пинга по `ping-type` подписки.
-- `core/XrayConfig.kt`: база конфига `custom-tunnel-config` > `rawConfigs[группа]` > сгенерированная; per-app из подписки, пока пользователь не выбрал своё; `exclude-local-networks-enable` и `exclude-routes` — direct-правило сразу после `geoip:private` (CIDR валидируются). `include-all-networks-enable=false` и `tun-enable` — только журнал.
-- Тесты: `model/SettingsMergeTest.kt` (10), `core/SubscriptionConfigTest.kt` (7), `data/ProfileStoreTest.kt` (+2 про миграцию флагов). Итог `gradlew.bat test` — 86 тестов, падений 0.
-- `createDistributable` собран; в `run\X-BAR\app` разложен `X-BAR-desktop-1.0.0-825888dd1e09c3b7a243d1cc112e2.jar`, `X-BAR.cfg` указывает на него.
+## Инкремент 6 — надёжная установка обновления 1.0.3 (2026-12-12)
 
-Не проверено вживую: поведение на реальной подписке BAR-COM (сортировка/пинг видны только в UI), автообновление по расписанию и автоподключение при старте. TUN по-прежнему не включался (T117).
-
-## Исправление флагов стран (2026-12-11)
-
-Проверка подписки BAR-COM: эмодзи во всех 10 группах соответствуют странам (RU ×2, FI, NL ×2, DE, PL, SE, TEST без флага), адреса групп — `ru-*.bar-com.ru`, `*-edge.bar-com.cloud`. Ошибка была в отрисовке: `ui/components/Flags.kt` рисовал любой флаг горизонтальными полосами, поэтому Финляндия и Швеция (скандинавский крест) выглядели неверно, как и 8 других раскладок из списка.
-
-- `ui/components/Flags.kt`: модель `FlagSpec` — полосы (с весами, например Латвия 2:1:2 и Испания 1:2:1), вертикальные полосы (Франция, Италия), скандинавский крест с обводкой (Норвегия), кантон США, треугольник Чехии, швейцарский крест, юнион-джек, полумесяц со звездой Турции. Неизвестный код — серая плашка.
-- `ui/components/FlagsTest.kt`: 7 тестов — код из эмодзи и из слова, удаление эмодзи, раскладки FI/SE/NO, FR/IT, специальные флаги, серый fallback.
-- Итог `gradlew.bat test` — 93 теста, падений 0; `createDistributable` собран; в `run\X-BAR\app` разложен `X-BAR-desktop-1.0.0-d141baa057da609fffc2d241169dde.jar`, `X-BAR.cfg` указывает на него. Проверено снимком окна: RU, PL, NL, DE — полосы, FI — белый с синим крестом, SE — синий с жёлтым крестом.
-
-## Оформление окна (2026-12-11)
-
-- `src/main/kotlin/xbar/desktop/Main.kt`: `LaunchedEffect(titleBarDark)` вызывает `TitleBar.applyDarkMode(window, titleBarDark)` (до 10 попыток по 100 мс, пока окно не создано); экранный переключатель обёрнут в `AnimatedContent` с `slideInHorizontally`/`fadeIn` 240 мс и обратным `slideOutHorizontally`/`fadeOut` 180 мс; направление — по порядку `Screen.ordinal`; `ToastHost` вынесен за пределы анимации.
-- Проверка: `gradlew.bat test` — 93 теста, падений 0; `createDistributable` собран; в `run\X-BAR\app` разложен `X-BAR-desktop-1.0.0-1c58dbdae9a21b6cda8341064975c.jar` (старый d141baa… удалён), `X-BAR.cfg` указывает на него. Заголовок окна тёмный (пиксель 32,32,32); переход «Настройки → назад» снят с экрана на 70 мс — оба экрана смещены и полупрозрачны.
-
-## Первый публичный релиз 1.0.0 (2026-12-11)
-
-- Репозиторий: https://github.com/Konstantine863/x-bar-desktop, ветка `main`, коммит `5d10f44`, аннотированный тег `v1.0.0`.
-- GitHub Release 1.0.0: `X-BAR-1.0.0.msi` (SHA-256 `61AC6465A351D4986EA0C9ABF44932135E4544E59FF89460F67CFD2359117830`), `X-BAR-1.0.0-win-x64-portable.zip` (SHA-256 `65F205045475AA3AE932D56CFF978C46709B619BC6FFEECB6A140945DCA822B9`).
-- `Settings.repoUrl` по умолчанию и ссылки «О приложении» переведены на `x-bar-desktop`; сохранённый адрес Android-репозитория мигрирует при чтении профиля (`Settings.LEGACY_REPO_URL` → `DEFAULT_REPO_URL`), пользовательский адрес не трогается.
-- Проверка: 94 теста, 0 падений; `packageMsi`/`portableZip`/`release` собраны из тега; портативный образ запущен и закрыт, процессов X-BAR/xray не осталось.
-## Инкремент 4 — автообновление и Android 1.0.12 (2026-12-11)
-
-- `core/UpdateService.kt`: `CheckResult` (Available/UpToDate/Failed), разбор GitHub latest (semver, первый `*.msi`, digest), загрузка с `.part`, проверкой размера и SHA-256, удалением битого файла.
-- `model/AppModel.kt`: `maybeCheckUpdates()` раз в 6 часов (метка `last_update_check_at`), `checkUpdates()`, `downloadUpdate()` с прогрессом, `installUpdate()` (MSI через `msiexec` или PowerShell-помощник с ожиданием PID) и `exitForUpdate`; `Main.kt` — запуск проверки и выход после установки.
-- `ui/screens/SettingsScreen.kt`: секция «Обновление» с прогрессом, кнопками «Проверить»/«Установить обновление», ссылкой на релиз.
-- `model/Server.kt`, `core/XrayCore.kt`, `core/SubscriptionManager.kt`: Hysteria2 (`hysteria2://`, `hy2://`, VLESS `type=hysteria`, JSON), outbound `hysteria` v2 с TLS/REALITY и `obfs=salamander`.
-- `model/Managed.kt`, `core/XrayCore.kt`, `core/XrayConfig.kt`, `data/ProfileStore.kt`, `ui/screens/SettingsScreen.kt`: фрагментация TLS (`fragmentation-*`, диалог с проверкой формата, приоритет подписки).
-- `ui/screens/ServerListScreen.kt`: `isCollapseLocked`/`isPinLocked` — `subscriptions-collapse=0` и `subscriptions-pin` блокируют действия.
-- `data/AppLog.kt`, `data/ProfileStore.kt`, `ui/screens/LogsScreen.kt`, `Main.kt`: срок хранения журнала 1/3/7/14/30 дней, фильтр по timestamp, чистка раз в сутки.
-- Тесты: `UpdateServiceTest` (+ разбор релиза, digest загрузки), `Hysteria2Test` (4), `AppLogRetentionTest` (2), `ProviderCollapseTest` (+2). Итог `gradlew.bat test` — 107 тестов, 0 падений.
-- Версия 1.0.1: `build.gradle.kts` (`version`, `packageVersion`), `ui/AppVersion.kt`; README — разделы «Обновления» и «Что перенесено из Android 1.0.12».
-- Не перенесено: AmneziaWG (нет нативного движка), Android-уведомления, 8 моделей/ARM-модели помощника, перезапись настроек подпиской при обновлении (на десктопе приоритет ручного выбора).
-
-## Инкремент 5 — 1.0.2 (2026-12-12)
-
-- [x] T118 [US1] В src/main/kotlin/xbar/desktop/ui/screens/ServerListScreen.kt выровнять текст объявления провайдера по центру (`TextAlign.Center` при `fillMaxWidth`)
-- [x] T119 [US2] В src/main/kotlin/xbar/desktop/model/SettingsMerge.kt добавить `applySubscriptionSettings(settings, provider)` и `subscriptionSortValue`; вызывать из `addProvider` и `refreshProvider` в src/main/kotlin/xbar/desktop/model/AppModel.kt после persist
-- [x] T120 [US2] В src/main/kotlin/xbar/desktop/ui/screens/SettingsScreen.kt показывать интервал подписки вне 15/60/240 как «Из подписки»
-- [x] T121 [US2] В src/test/kotlin/xbar/desktop/model/SettingsMergeTest.kt добавить тесты записи ключей, сохранения отсутствующих ключей и `without`
-- [x] T122 [US3] Добавить `.github/workflows/ci.yml`, `.github/workflows/release.yml`, бейджи и разделы «CI и релизы»/«Релизы» в README.md; оформить коммиты как в Android (Conventional Commits + RU/EN)
-- [x] T123 [US3] Поднять версию до 1.0.2 в build.gradle.kts и src/main/kotlin/xbar/desktop/ui/AppVersion.kt, добавить docs/releases/1.0.2.md
-- [ ] T124 [US3] Живой прогон: 1.0.1 → проверка обновления → скачивание MSI 1.0.2 с проверкой SHA-256 → установка с UAC
-
-**Проверка**: `gradlew.bat test` — 110 тестов, 0 падений; `gradlew.bat release` — MSI и portable zip 1.0.2.
-
+- [x] T125 [US3] В src/main/kotlin/xbar/desktop/core/UpdateInstaller.kt добавить `buildUpdateHelperScript` (BOM, `Start-Process -Verb RunAs`, проверка кода и версии, `update-result.txt`), `installerVersion`, `isStaleInstaller`, `parseInstallResult`
+- [x] T126 [US3] В src/main/kotlin/xbar/desktop/model/AppModel.kt писать helper с BOM, проверять устаревший установщик, показывать результат установки при старте
+- [x] T127 [US3] В src/test/kotlin/xbar/desktop/core/UpdateInstallerTest.kt добавить тесты версии, stale, разбора результата и helper-скрипта
+- [x] T128 [US3] Поднять версию до 1.0.3, добавить docs/releases/1.0.3.md, обновить README.md и plan.md
+- [ ] T129 [US3] Живой прогон: установить 1.0.3 вручную, затем проверить автообновление на следующем релизе (UAC, результат, версия)

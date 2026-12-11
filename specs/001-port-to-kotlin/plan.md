@@ -253,3 +253,33 @@ scripts/shot.ps1                # DPI-aware снимок окна PrintWindow
 - `gradlew.bat release` — MSI и портативный архив 1.0.2 в `dist/`.
 - Живая проверка: 1.0.1 видит релиз 1.0.2 через GitHub API, скачивание MSI и SHA-256 совпадают.
 
+
+## Инкремент 6 — 1.0.3: надёжная установка обновления (2026-12-12)
+
+**Запрос**: m06593 — «Нажимаю установить, приложение закрывается, после открывается и всё также версия 1.0.1. Добавь защиту обновления как у android».
+
+### Причина
+
+Помощник установки писал PowerShell-скрипт в UTF-8 без BOM. Windows PowerShell 5.1 читает файл без BOM как ANSI, поэтому кириллица в пути пользователя портилась и `Start-Process` падал с `PositionalParameterNotFound`. Скрипт всё равно запускал старый `X-BAR.exe`, отсюда «обновилось» и снова 1.0.1.
+
+### Решения
+
+1. **BOM и аргументы** — `core/UpdateInstaller.kt`: `buildUpdateHelperScript` формирует `Start-Process -FilePath 'msiexec.exe' -ArgumentList @('/i', ('"' + $msi + '"'), '/qb', '/norestart') -Verb RunAs -Wait -PassThru`; скрипт пишется с `\uFEFF`.
+2. **Проверка результата** — помощник пишет `update-result.txt` с кодом возврата (успех 0/3010), проверяет `VersionInfo.FileVersion` установленного exe и только тогда запускает новую версию; иначе возвращает старую.
+3. **Отчёт пользователю** — `AppModel.reportInstallResult()` при старте читает `update-result.txt` и показывает toast «обновлён до …» или «не установилось (код …)».
+4. **Защита от устаревшего установщика** — как `isStaleArchive` в Android `UpdateManager.kt`: `isStaleInstaller` сравнивает версию из имени MSI с `AppVersion.VERSION`, удаляет файл и заново проверяет обновления.
+
+### Файлы
+
+| Зона | Файл |
+|------|------|
+| Помощник | `core/UpdateInstaller.kt` |
+| Применение | `model/AppModel.kt` |
+| Тесты | `core/UpdateInstallerTest.kt` |
+| Версия и заметки | `build.gradle.kts`, `ui/AppVersion.kt`, `docs/releases/1.0.3.md`, `README.md` |
+
+### Проверка
+
+- `gradlew.bat test` — 114 тестов, падений 0.
+- `gradlew.bat release` — MSI и портативный архив 1.0.3 в `dist/`.
+- Ограничение: 1.0.1 генерирует плохой помощник сама, поэтому 1.0.3 ставится вручную один раз; автообновление проверяется релизом 1.0.4.
