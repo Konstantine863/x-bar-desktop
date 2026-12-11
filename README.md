@@ -84,9 +84,11 @@ specs/                артефакты спек-кита: spec.md, plan.md, ta
 
 ## CI и релизы
 
-Каждый push в `main` и каждый pull request запускают [`ci.yml`](.github/workflows/ci.yml): Windows, JDK 21, `gradlew test` и `createDistributable`. Значок CI — в шапке README.
+Каждый push в `main` и каждый pull request запускают [`ci.yml`](.github/workflows/ci.yml): Windows, JDK 21 и три обязательных чека — **Build & unit tests** (`gradlew test`), **Distributable smoke** (`createDistributable` и состав образа) и **Release metadata** (версия и файл заметок). Значок CI — в шапке README.
 
-Релиз: версия поднимается в `build.gradle.kts` и `ui/AppVersion.kt`, заметки кладутся в `docs/releases/<version>.md`, ставится тег `vX.Y.Z`. [`release.yml`](.github/workflows/release.yml) проверяет совпадение тега и версии, собирает MSI и портативный архив, считает SHA-256 и публикует GitHub Release с этими файлами. MSI не подписывается — SmartScreen и UAC остаются.
+`main` защищён: прямые push запрещены, изменения идут через ветку и pull request, мерж только merge-коммитом. Полные правила — [docs/AGENT-WORKFLOW.md](docs/AGENT-WORKFLOW.md).
+
+Релиз: версия поднимается отдельным коммитом в `build.gradle.kts` и `ui/AppVersion.kt`, двуязычные заметки кладутся в `docs/releases/v<version>.md`, после зелёного PR ставится тег `vX.Y.Z` на merge-коммит. [`release.yml`](.github/workflows/release.yml) проверяет совпадение тега и версии, требует заметки с заголовком `## What's new in <version>`, собирает MSI и портативный архив, считает SHA-256 и публикует GitHub Release с заголовком-версией. MSI не подписывается — SmartScreen и UAC остаются.
 
 ## Готовые дистрибутивы
 
@@ -101,8 +103,8 @@ specs/                артефакты спек-кита: spec.md, plan.md, ta
 
 | Версия | Что изменилось |
 | --- | --- |
-| [v1.0.4](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.4) | проверочный релиз: первый прогон автообновления после исправления установщика; код идентичен 1.0.3 |
-| [v1.0.3](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.3) | надёжная установка обновления: BOM у helper-скрипта, UAC, проверка кода и версии, отказ от устаревшего установщика, обновление портативной копии на месте |
+| [v1.0.4](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.4) | проверочный релиз: проверка обновления с 1.0.1 через страницу релизов; код идентичен 1.0.3 |
+| [v1.0.3](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.3) | исправлено обновление портативной копии: помощник получает папку exe, ставит MSI, копирует файлы обратно и запускает новую версию; устаревший установщик отклоняется |
 | [v1.0.2](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.2) | настройки подписки применяются при каждом обновлении; объявление провайдера по центру |
 | [v1.0.1](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.1) | автообновление с установкой MSI, Hysteria2, фрагментация TLS, локи подписки |
 | [v1.0.0](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.0) | первый публичный релиз |

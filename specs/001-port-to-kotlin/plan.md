@@ -244,7 +244,7 @@ scripts/shot.ps1                # DPI-aware снимок окна PrintWindow
 | Объявление | `ui/screens/ServerListScreen.kt` |
 | Подписка | `model/SettingsMerge.kt`, `model/AppModel.kt`, `ui/screens/SettingsScreen.kt` |
 | Тесты | `model/SettingsMergeTest.kt` |
-| Git/GitHub | `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `README.md`, `docs/releases/1.0.2.md` |
+| Git/GitHub | `.github/workflows/ci.yml`, `.github/workflows/release.yml`, `README.md`, `docs/releases/v1.0.2.md` |
 | Версия | `build.gradle.kts`, `ui/AppVersion.kt` |
 
 ### Проверка
@@ -276,7 +276,7 @@ scripts/shot.ps1                # DPI-aware снимок окна PrintWindow
 | Помощник | `core/UpdateInstaller.kt` |
 | Применение | `model/AppModel.kt` |
 | Тесты | `core/UpdateInstallerTest.kt` |
-| Версия и заметки | `build.gradle.kts`, `ui/AppVersion.kt`, `docs/releases/1.0.3.md`, `README.md` |
+| Версия и заметки | `build.gradle.kts`, `ui/AppVersion.kt`, `docs/releases/v1.0.3.md`, `README.md` |
 
 ### Проверка
 
