@@ -65,7 +65,7 @@ x-bar
 
 ```bash
 tar -xzf X-BAR-1.1.0-linux-x64-portable.tar.gz -C "$HOME/Applications"
-"$HOME/Applications/x-bar/bin/x-bar"
+"$HOME/Applications/X-BAR/bin/x-bar"
 ```
 
 Ожидаемо: профиль в `~/.config/X-BAR`, установка не требует root, `install=portable`.

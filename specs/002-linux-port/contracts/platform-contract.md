@@ -26,6 +26,9 @@ interface Platform {
     fun requestTunAccess(connectTo: String?): TunRequestResult
     fun restartElevated(connectTo: String?)
 
+    val tunElevationMode: TunElevationMode // RESTART_APP (UAC) или GRANT_CAPABILITIES (pkexec)
+    val perAppProxySupported: Boolean     // маршрутизация по процессу — только Windows
+
     val systemProxySupported: Boolean
     fun setSystemProxy(enabled: Boolean, host: String, port: Int): ProxyResult
     fun autostartEnabled(): Boolean
@@ -39,6 +42,8 @@ interface Platform {
     fun chooseUpdateAsset(assets: List<ReleaseAsset>): ReleaseAsset?
     fun installUpdate(file: Path, version: String, exePath: Path?): UpdateLaunchResult
     fun assistantRuntime(): AssistantRuntime
+
+    val identity: PlatformIdentity      // снимок для журнала; coreDir = coreExecutable.parent
 }
 ```
 
@@ -52,6 +57,7 @@ interface Platform {
 enum class OsFamily { WINDOWS, LINUX, UNSUPPORTED }
 enum class Arch { X64, ARM64, OTHER }
 enum class InstallKind { WINDOWS_MSI, LINUX_DEB, PORTABLE }
+enum class TunElevationMode { RESTART_APP, GRANT_CAPABILITIES }
 
 sealed interface TunAccess {
     data object Granted : TunAccess
@@ -64,13 +70,13 @@ data class TunRequestResult(
     val outcome: Outcome,            // GRANTED, DENIED, RESTARTING, FAILED
     val message: String? = null,
     val exitCode: Int? = null
-)
+) { enum class Outcome { GRANTED, DENIED, RESTARTING, FAILED } }
 
 data class ProxyResult(val ok: Boolean, val supported: Boolean, val message: String? = null)
 data class OperationResult(val ok: Boolean, val message: String? = null)
 data class UpdateLaunchResult(val launched: Boolean, val message: String? = null)
 
-data class ReleasedAsset(
+data class ReleaseAsset(
     val name: String, val url: String, val size: Long,
     val sha256: String?, val kind: AssetKind
 )
@@ -92,6 +98,8 @@ data class AssistantRuntime(
 | `appRoot` | каталог `X-BAR.exe` | каталог с `bin/x-bar` |
 | `coreExecutable` | `appRoot/resources/core/xray.exe` | `appRoot/lib/app/resources/core/xray` + fallback `appRoot/lib/app/core/xray`, `appRoot/resources/core/xray` |
 | `isElevated` | `Admin.isElevated` | `ProcessHandle.current().info().user` == "root" (не единственная проверка TUN) |
+| `tunElevationMode` | `RESTART_APP` (UAC) | `GRANT_CAPABILITIES` (pkexec setcap) |
+| `perAppProxySupported` | `true` | `false` (Linux — весь трафик в туннель) |
 | `tunAccess` | `Granted` если elevated, иначе `Missing` (UAC) | `getcap` xray: оба cap → Granted; нет `/dev/net/tun` → Unsupported; core не root-owned/writable → Unsupported (риск escalation); иначе Missing(command=pkexec setcap) |
 | `requestTunAccess` | `Admin.restartElevated` → `RESTARTING` | `ProcessBuilder(pkexec, setcap, …)`; код 0 → Granted, 126/127 → Denied |
 | `restartElevated` | `Admin.restartElevated` | `pkexec` перезапуск GUI запрещён; для TUN — только setcap, не root GUI |

@@ -33,7 +33,10 @@ internal fun parseInstallResult(text: String): InstallResult? {
         }
         .toMap()
     val code = values["code"]?.toIntOrNull() ?: return null
-    val ok = values["ok"]?.equals("true", ignoreCase = true) == true
+    // ok из файла — не приговор: успех только code=0/3010 (3010 = нужна перезагрузка).
+    // Коды 126/127 (pkexec/команда не найдены) и прочие ошибки установщика — провал.
+    val reported = values["ok"]?.equals("true", ignoreCase = true) == true
+    val ok = reported && (code == 0 || code == 3010)
     val version = values["version"].orEmpty()
     return InstallResult(ok, code, version)
 }

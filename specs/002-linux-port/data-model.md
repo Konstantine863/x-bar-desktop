@@ -46,6 +46,15 @@
 | `message` | `String?` | текст для UI/лога |
 | `exitCode` | `Int?` | код `pkexec`/`setcap` (126/127 — отказ/нет агента) |
 
+## TunElevationMode
+
+| Значение | Платформа | Смысл |
+|----------|-----------|-------|
+| `RESTART_APP` | Windows | UAC перезапускает приложение с правами администратора |
+| `GRANT_CAPABILITIES` | Linux | `pkexec setcap cap_net_admin,cap_net_raw+ep` на root-owned `xray`; GUI не запускается от root |
+
+**Инвариант**: UI выбирает текст и кнопку по `Platform.tunElevationMode`, а не по `os`.
+
 ## ProxyResult
 
 | Поле | Тип | Смысл |
@@ -56,13 +65,15 @@
 
 **Инвариант**: `ok=true` только после успешного кода команды; `ok=false` не скрывается
 UI. Для GNOME/KDE команды идемпотентны; перед изменением сохраняются прежние значения,
-выключение — `mode none` / `ProxyType 0` с восстановлением сохранённого.
+выключение — `mode none` / `ProxyType 0` с восстановлением сохранённого. Если X-BAR прокси
+не включал (`snapshot == null && !applied && !touched`), выключение не выполняет команд и
+не затирает чужой ручной прокси.
 
 ## AutostartEntry
 
 | Поле | Тип | Инвариант |
 |------|-----|-----------|
-| `path` | `Path` | `~/.config/autostart/x-bar.desktop` |
+| `path` | `Path` | `${XDG_CONFIG_HOME:-$HOME/.config}/autostart/x-bar.desktop` |
 | `execPath` | `Path` | абсолютный путь к `bin/x-bar` |
 | `args` | `List<String>` | ровно `--tray`; `Main.kt` должен реально обрабатывать этот флаг |
 | `enabled` | `Boolean` | наличие файла + `X-GNOME-Autostart-enabled=true` |
@@ -103,14 +114,15 @@ portable — `X-BAR-<v>-linux-x64-portable.tar.gz`. Скачивание — `.p
 | `archiveRegex` | `Regex` | Windows `bin-win-cpu-x64\.zip`; Linux `bin-ubuntu-x64\.tar\.gz` |
 | `binaryName` | `String` | `llama-server.exe` / `llama-server` |
 | `archiveKind` | `ZIP / TAR_GZ` | определяет распаковку |
-| `binaryPath` | `Path?` | после распаковки; `chmod +x` на Linux |
 
 ## PerAppSupport
 
+В коде это флаг `Platform.perAppProxySupported: Boolean`, без отдельного enum.
+
 | Значение | Смысл |
 |----------|-------|
-| `Supported` | Windows: текущий каталог `InstalledApps` |
-| `Unsupported(reason)` | Linux v1: секция скрыта с пояснением; остальные правила TUN работают |
+| `true` | Windows: текущий каталог `InstalledApps` |
+| `false` | Linux v1: секция скрыта с пояснением «весь трафик в туннель»; остальные правила TUN работают |
 
 ## Связи
 

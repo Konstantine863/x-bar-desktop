@@ -68,7 +68,10 @@ import xbar.desktop.model.AppModel
 import xbar.desktop.model.Features
 import xbar.desktop.model.Managed
 import xbar.desktop.model.SettingsMerge
+import xbar.desktop.platform.OperationResult
+import xbar.desktop.platform.Platforms
 import xbar.desktop.ui.AppVersion
+import xbar.desktop.ui.Strings
 import xbar.desktop.ui.theme.Theme
 import xbar.desktop.ui.theme.allThemes
 import xbar.desktop.ui.theme.textColorPresets
@@ -290,11 +293,27 @@ private fun SettingsContent(
 
                 SettingsSectionTitle("Поведение")
                 SettingsCard {
+                    // Автозапуск живёт в ОС (реестр Windows / XDG-файл Linux), а не только в профиле:
+                    // начальное состояние читаем у платформы, переключение применяем и откатываем при отказе.
+                    val platform = remember { Platforms.current }
+                    var autoStart by remember { mutableStateOf(platform.autostartEnabled()) }
                     SettingsSwitchRow(
                         title = "Автозапуск",
                         note = "Запускать прокси при загрузке устройства",
-                        checked = settings.autoStart,
-                    ) { checked -> model.updateSettings { s -> s.copy(autoStart = checked) } }
+                        checked = autoStart,
+                    ) { checked ->
+                        val previous = autoStart
+                        model.updateSettings { s -> s.copy(autoStart = checked) }
+                        val result = runCatching { platform.setAutostart(checked) }
+                            .getOrElse { OperationResult(false, it.message ?: "Автозапуск не изменён") }
+                        if (result.ok) {
+                            autoStart = checked
+                        } else {
+                            autoStart = previous
+                            model.updateSettings { s -> s.copy(autoStart = previous) }
+                            model.toast = result.message ?: "Автозапуск не изменён"
+                        }
+                    }
                     HorizontalDivider()
                     SettingsSwitchRow(
                         title = "Сторожевой таймер",
@@ -606,7 +625,7 @@ private fun SettingsContent(
                         Icon(Icons.Default.Info, contentDescription = null)
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text("X-BAR для Windows", style = MaterialTheme.typography.bodyLarge)
+                            Text(Strings.appForPlatform(Platforms.current.osLabel), style = MaterialTheme.typography.bodyLarge)
                             Text(
                                 text = "Версия " + AppVersion.VERSION,
                                 style = MaterialTheme.typography.bodySmall,

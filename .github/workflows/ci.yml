@@ -35,6 +35,17 @@ jobs:
         shell: pwsh
         run: .\gradlew.bat test --console=plain
 
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-windows
+          path: |
+            build/test-results/test
+            build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 7
+
   distributable:
     name: Distributable smoke
     runs-on: windows-latest
@@ -75,6 +86,21 @@ jobs:
           }
           Write-Host "Distributable image looks complete: $app"
 
+      - name: Check the image contents
+        shell: pwsh
+        run: |
+          $app = "build/compose/binaries/main/app/X-BAR"
+          $core = Join-Path $app "app/resources/core"
+          foreach ($name in @("xray.exe", "wintun.dll", "geoip.dat", "geosite.dat")) {
+            $path = Join-Path $core $name
+            if (-not (Test-Path $path)) { Write-Error "Missing Windows core asset: $path"; exit 1 }
+          }
+          if (Test-Path (Join-Path $core "xray")) {
+            Write-Error "Linux core/xray must not be staged into the Windows image: $core/xray"
+            exit 1
+          }
+          Write-Host "Windows image contains its own core and no Linux xray"
+
   metadata:
     name: Release metadata
     runs-on: windows-latest
@@ -86,3 +112,150 @@ jobs:
       - name: Check version, notes and workflow contract
         shell: pwsh
         run: ./scripts/ci/Test-CiWorkflow.ps1
+
+  build-linux:
+    name: Build & unit tests (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Unit tests
+        run: |
+          chmod +x gradlew
+          xvfb-run -a ./gradlew test --console=plain
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-linux
+          path: |
+            build/test-results/test
+            build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 7
+
+  distributable-linux:
+    name: Distributable smoke (Linux)
+    runs-on: ubuntu-22.04
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build app image, deb and portable tar
+        run: |
+          chmod +x gradlew
+          export X_BAR_JDK="$JAVA_HOME"
+          ./gradlew createDistributable packageDeb linuxPortable --console=plain
+
+      - name: Check the app image layout and contents
+        run: |
+          set -euo pipefail
+          app="$(find build/compose/binaries/main/app -maxdepth 3 -type f -path '*/bin/x-bar' -print -quit)"
+          test -n "$app" || { echo "::error::bin/x-bar missing from the app image"; exit 1; }
+          root="$(dirname "$(dirname "$app")")"
+          test -f "$root/lib/app/x-bar.cfg" || { echo "::error::missing launcher config under $root/lib/app"; exit 1; }
+          core="$root/lib/app/resources/core"
+          for file in xray geoip.dat geosite.dat; do
+            test -f "$core/$file" || { echo "::error::missing Linux core asset: $core/$file"; exit 1; }
+          done
+          test ! -e "$core/xray.exe" || { echo "::error::Windows xray.exe in the Linux image"; exit 1; }
+          test ! -e "$core/wintun.dll" || { echo "::error::wintun.dll in the Linux image"; exit 1; }
+          echo "APP_ROOT=$root" >> "$GITHUB_ENV"
+
+      - name: Smoke test app image
+        run: xvfb-run -a "$APP_ROOT/bin/x-bar" --smoke-test
+
+      - name: Check deb contents
+        run: |
+          set -euo pipefail
+          deb="$(find build/compose/binaries/main -maxdepth 3 -type f -name 'x-bar_*_amd64.deb' -print -quit)"
+          test -n "$deb" || { echo "::error::packageDeb produced no .deb"; exit 1; }
+          echo "DEB=$deb" >> "$GITHUB_ENV"
+          dpkg-deb -c "$deb" > deb-contents.txt
+          grep -Eq '/opt/x-bar/bin/x-bar$' deb-contents.txt
+          grep -Eq '/opt/x-bar/lib/app/resources/core/xray$' deb-contents.txt
+          grep -Eq '/usr/share/applications/x-bar.desktop$' deb-contents.txt
+          if grep -Eq 'xray\.exe|wintun\.dll|xray_no_window' deb-contents.txt; then
+            echo "::error::Linux deb contains Windows-only core files"
+            exit 1
+          fi
+          dpkg-deb -e "$deb" deb-control
+          test -f deb-control/postinst || { echo "::error::deb has no postinst"; exit 1; }
+          grep -q 'cap_net_admin,cap_net_raw' deb-control/postinst
+          echo "Linux deb layout and contents are correct"
+
+      - name: Check portable tar contents
+        run: |
+          set -euo pipefail
+          tarfile="$(find build/compose/binaries/main -maxdepth 2 -type f -name '*-linux-x64-portable.tar.gz' -print -quit)"
+          test -n "$tarfile" || { echo "::error::linuxPortable produced no .tar.gz"; exit 1; }
+          echo "TAR=$tarfile" >> "$GITHUB_ENV"
+          tar -tzf "$tarfile" > tar-contents.txt
+          grep -Eq '(^|/)bin/x-bar$' tar-contents.txt
+          grep -Eq '(^|/)core/xray$' tar-contents.txt
+          if grep -Eq 'xray\.exe|wintun\.dll|xray_no_window' tar-contents.txt; then
+            echo "::error::Linux portable tar contains Windows-only core files"
+            exit 1
+          fi
+          tar -tvzf "$tarfile" | grep -E '(^|/)core/xray$' > core-line.txt || true
+          grep -q '^-rwx' core-line.txt || { echo "::error::core/xray in the portable tar is not executable"; exit 1; }
+          echo "Linux portable tar layout and contents are correct"
+
+      - name: Install deb and smoke test
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y "$PWD/$DEB"
+          test -x /opt/x-bar/bin/x-bar
+          test -f /usr/share/applications/x-bar.desktop
+          xvfb-run -a /opt/x-bar/bin/x-bar --smoke-test
+          test -f "$HOME/.config/X-BAR/logs/app.log"
+          grep -q 'Smoke OK' "$HOME/.config/X-BAR/logs/app.log"
+          echo "Installed deb smoke test passed"
+
+      - name: Extract portable tar and smoke test
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/x-bar-portable"
+          rm -rf "$work"
+          mkdir -p "$work"
+          tar -xzf "$TAR" -C "$work"
+          launcher="$(find "$work" -maxdepth 3 -type f -path '*/bin/x-bar' -print -quit)"
+          test -n "$launcher" || { echo "::error::no bin/x-bar in the portable tar"; exit 1; }
+          test -x "$launcher" || { echo "::error::bin/x-bar lost its executable bit"; exit 1; }
+          xvfb-run -a "$launcher" --smoke-test
+          echo "Portable tar smoke test passed"
+
+      - name: Upload smoke logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-distributable-logs
+          path: |
+            /home/runner/.config/X-BAR/logs
+            build/test-results/test
+            build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 7

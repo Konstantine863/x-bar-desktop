@@ -44,24 +44,11 @@ class AssistantModelTest {
     }
 
     @Test
-    fun picksCpuWindowsAssetFromReleases() {
-        val json = """
-            [
-              {"tag_name": "v1.1.1", "assets": []},
-              {"tag_name": "b13171", "assets": [
-                {"name": "llama-b13171-bin-win-cuda-12.4-x64.zip", "browser_download_url": "https://example.com/cuda.zip"},
-                {"name": "llama-b13171-bin-win-cpu-x64.zip", "browser_download_url": "https://example.com/cpu.zip"}
-              ]}
-            ]
-        """.trimIndent()
-        assertEquals("https://example.com/cpu.zip", AssistantModel.pickWindowsAsset(json))
-    }
-
-    @Test
-    fun noWindowsAssetMeansNull() {
-        val json = """[{"assets": [{"name": "llama-bin-win-cuda-x64.zip", "browser_download_url": "https://example.com/cuda.zip"}]}]"""
-        assertNull(AssistantModel.pickWindowsAsset(json))
-        assertNull(AssistantModel.pickWindowsAsset("not json"))
+    fun systemPromptNamesPlatformInsteadOfWindows() {
+        val prompt = AssistantModel.systemPrompt("DNS не отвечает", osLabel = "Linux")
+        assertTrue(prompt.contains("X-BAR на Linux"), prompt)
+        assertFalse(prompt.contains("на Windows"), prompt)
+        assertTrue(prompt.contains("DNS не отвечает"), prompt)
     }
 
     @Test

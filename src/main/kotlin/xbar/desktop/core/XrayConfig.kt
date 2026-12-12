@@ -104,7 +104,7 @@ object XrayConfig {
             null
         }
         val baseSettings = settings.toXraySettings()
-        val xs = if (perAppPlan != null) {
+        val perAppSettings = if (perAppPlan != null) {
             baseSettings.copy(
                 perAppMode = perAppPlan.mode,
                 perAppList = perAppPlan.list.toSet(),
@@ -112,6 +112,15 @@ object XrayConfig {
             )
         } else {
             baseSettings
+        }
+        // Автоматический системный прокси работает только через HTTP-inbound: без него Windows
+        // указывал бы на закрытый порт. TUN использует свой inbound, HTTP ему не нужен (T015).
+        val ensureHttpInbound = settings.systemProxy && !useTun
+        val xs = if (ensureHttpInbound && !perAppSettings.httpInbound) {
+            AppLog.i(TAG, "[INBOUND] системный прокси: HTTP-inbound 127.0.0.1:" + perAppSettings.httpPort)
+            perAppSettings.copy(httpInbound = true)
+        } else {
+            perAppSettings
         }
         // База: свой конфиг подписки > готовый конфиг группы из подписки > сгенерированный нами.
         val custom = provider

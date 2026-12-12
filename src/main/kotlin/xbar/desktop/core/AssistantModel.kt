@@ -23,6 +23,9 @@ import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import xbar.desktop.data.AppLog
 import xbar.desktop.data.Paths
+import xbar.desktop.platform.ArchiveKind
+import xbar.desktop.platform.AssistantRuntime
+import xbar.desktop.platform.Platforms
 import kotlin.coroutines.coroutineContext
 
 /**
@@ -36,6 +39,9 @@ object AssistantModel {
     private const val HEALTH_WAIT_MS = 30_000L
     private const val CHAT_TIMEOUT_MS = 120_000
 
+    /** Абсолютные пути, диск Windows и компонент «..» пишут вне каталога распаковки. */
+    private val UNSAFE_TAR_ENTRY = Regex("""(^[/\\]|^[A-Za-z]:|(?:^|[/\\])\.\.(?:[/\\]|$))""")
+
     /** Каталог моделей (статический, без сети) и оценка размера для подписи. */
     data class Model(val id: String, val label: String, val file: String, val approxBytes: Long)
 
@@ -47,8 +53,11 @@ object AssistantModel {
 
     fun model(id: String): Model = models.firstOrNull { it.id == id } ?: models.first()
 
-    /** Переопределяется тестом: реальный каталог — %APPDATA%\X-BAR\assistant. */
+    /** Переопределяется тестом: реальный каталог — %APPDATA%\X-BAR\assistant (Linux — ~/.config/X-BAR/assistant). */
     internal var root: Path = Paths.assistantDir
+
+    /** Сборка llama.cpp под текущую ОС; тест подменяет, чтобы не зависеть от os.name. */
+    internal var runtimeOverride: AssistantRuntime? = null
 
     private val modelsDir: Path get() = root.resolve("models")
     private val binDir: Path get() = root.resolve("bin")
@@ -151,12 +160,17 @@ object AssistantModel {
             }
         }
 
+    private val USER_MESSAGES = listOf(
+        "Сервер загрузки", "В архиве", "Размер", "Архив содержит",
+        "Не удалось прочитать", "Не удалось распаковать", "Linux-сборка", "Windows-сборка",
+    )
+
     private fun friendlyError(e: Throwable): String {
         val message = e.message.orEmpty()
         return when {
             e is java.net.UnknownHostException || e is java.net.ConnectException || e is java.net.SocketTimeoutException ->
                 "Нет доступа к сети. Проверьте подключение."
-            message.startsWith("Сервер загрузки") || message.startsWith("В архиве") || message.startsWith("Размер") -> message
+            USER_MESSAGES.any { message.startsWith(it) } -> message
             else -> "Не удалось сохранить файл: " + (message.ifBlank { e.javaClass.simpleName }).take(160)
         }
     }
@@ -166,32 +180,48 @@ object AssistantModel {
         return "https://huggingface.co/Qwen/Qwen2.5-" + size + "-Instruct-GGUF/resolve/main/" + model.file
     }
 
-    /** Бинарники llama.cpp: первый релиз со сборкой bin-win-cpu-x64.zip (у latest тега их нет). */
+    /** Сборка llama.cpp под текущую ОС: Windows-архив на Windows, ubuntu-архив на Linux. */
+    private fun runtime(): AssistantRuntime = runtimeOverride ?: Platforms.current.assistantRuntime()
+
+    /** Бинарники llama.cpp: первый релиз со сборкой под текущую ОС (у latest тега их нет). */
     private suspend fun ensureServerBinary(onProgress: (Long, Long?) -> Unit) {
-        if (findServerExe() != null) return
+        val build = runtime()
+        if (findServerBinary(build.binaryName) != null) return
         status = Status.Downloading(0, null)
         val releases = getText("https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=10")
-        val asset = pickWindowsAsset(releases) ?: throw IOException("Сервер загрузки ответил 404. Попробуйте позже.")
-        val zip = binDir.resolve("llama.cpp.zip")
-        downloadFile(asset, zip, onProgress)
+        val asset = pickAsset(releases, build) ?: throw IOException(missingBuildMessage(build))
+        val extension = if (build.archiveKind == ArchiveKind.ZIP) ".zip" else ".tar.gz"
+        val archive = binDir.resolve("llama.cpp" + extension)
+        downloadFile(asset, archive, onProgress)
         try {
-            unzip(zip, binDir)
+            when (build.archiveKind) {
+                ArchiveKind.ZIP -> unzip(archive, binDir)
+                ArchiveKind.TAR_GZ -> extractTarGz(archive, binDir)
+            }
         } finally {
-            Files.deleteIfExists(zip)
+            Files.deleteIfExists(archive)
         }
-        if (findServerExe() == null) throw IOException("В архиве нет llama-server.exe")
+        val binary = findServerBinary(build.binaryName)
+            ?: throw IOException("В архиве нет " + build.binaryName)
+        // chmod +x нужен только Linux-сборке: Windows-архив приносит .exe.
+        if (build.archiveKind == ArchiveKind.TAR_GZ) makeExecutable(binary)
         AppLog.i(TAG, "[MODEL] llama.cpp распакован в " + binDir)
     }
 
-    /** Имя ассета CPU-сборки Windows в ответе GitHub API; null — подходящего релиза нет. */
-    internal fun pickWindowsAsset(releasesJson: String): String? = runCatching {
-        val regex = Regex("bin-win-cpu-x64\\.zip$")
+    /** Понятная ошибка «Linux-сборка не найдена» / «Windows-сборка не найдена». */
+    private fun missingBuildMessage(build: AssistantRuntime): String =
+        (if (build.archiveKind == ArchiveKind.TAR_GZ) "Linux" else "Windows") + "-сборка не найдена"
+
+    /** Имя ассета CPU-сборки под текущую ОС в ответе GitHub API; null — подходящего релиза нет. */
+    internal fun pickAsset(releasesJson: String, build: AssistantRuntime): String? = runCatching {
         Json.parseToJsonElement(releasesJson).jsonArray.forEach { release ->
             val assets = (release.jsonObject["assets"] as? JsonArray) ?: return@forEach
             assets.forEach { asset ->
                 val obj = asset.jsonObject
                 val name = obj["name"]?.jsonPrimitive?.content.orEmpty()
-                if (regex.containsMatchIn(name)) return obj["browser_download_url"]?.jsonPrimitive?.content
+                if (build.archiveRegex.containsMatchIn(name)) {
+                    return obj["browser_download_url"]?.jsonPrimitive?.content
+                }
             }
         }
         null
@@ -243,11 +273,12 @@ object AssistantModel {
     }
 
     private fun unzip(zip: Path, into: Path) {
+        val root = into.toAbsolutePath().normalize()
         ZipInputStream(Files.newInputStream(zip)).use { input ->
             while (true) {
                 val entry = input.nextEntry ?: break
-                val out = into.resolve(entry.name).normalize()
-                if (!out.startsWith(into)) throw IOException("Некорректный архив")
+                val out = root.resolve(entry.name).normalize()
+                if (!out.startsWith(root)) throw IOException("Архив содержит небезопасный путь: " + entry.name)
                 if (entry.isDirectory) {
                     Files.createDirectories(out)
                 } else {
@@ -259,13 +290,65 @@ object AssistantModel {
         }
     }
 
-    /** llama-server.exe ищется рекурсивно: архивы llama.cpp кладут его на верхний уровень. */
-    private fun findServerExe(): Path? = runCatching {
-        if (!Files.isDirectory(binDir)) return null
+    /**
+     * Linux-архив llama.cpp — tar.gz; распаковываем системным tar, чтобы не тянуть
+     * tar-библиотеку в runtime (research.md, п. 10). Список файлов проверяется до распаковки.
+     */
+    internal fun extractTarGz(archive: Path, into: Path) {
+        Files.createDirectories(into)
+        val entries = runTar("прочитать архив", "-tzf", archive.toString())
+            .lineSequence()
+            .map { it.removeSuffix("\r") }
+            .filter { it.isNotBlank() }
+            .toList()
+        validateTarEntries(entries)
+        runTar("распаковать архив", "-xzf", archive.toString(), "-C", into.toString())
+    }
+
+    /** Абсолютные пути, диск Windows и компонент «..» пишут вне каталога распаковки. */
+    internal fun validateTarEntries(entries: List<String>) {
+        entries.forEach { entry ->
+            if (UNSAFE_TAR_ENTRY.containsMatchIn(entry.removeSuffix("/"))) {
+                throw IOException("Архив содержит небезопасный путь: " + entry)
+            }
+        }
+    }
+
+    private fun runTar(what: String, vararg args: String): String {
+        val process = try {
+            ProcessBuilder(listOf("tar") + args).start()
+        } catch (e: IOException) {
+            throw IOException("Не удалось " + what + ": tar не найден", e)
+        }
+        // stderr читаем параллельно: иначе заполненный буфер останавливает tar.
+        val stderr = StringBuilder()
+        val reader = kotlin.concurrent.thread(isDaemon = true) {
+            runCatching { stderr.append(process.errorStream.bufferedReader().readText()) }
+        }
+        val stdout = runCatching { process.inputStream.bufferedReader().readText() }.getOrDefault("")
+        val code = process.waitFor()
+        reader.join(2_000)
+        if (code != 0) {
+            val detail = stderr.toString().trim().ifBlank { "код " + code }.take(200)
+            throw IOException("Не удалось " + what + ": " + detail)
+        }
+        return stdout
+    }
+
+    /** chmod +x: на Linux добавляет бит исполнения, на Windows молча ничего не делает. */
+    private fun makeExecutable(file: Path) {
+        if (!file.toFile().setExecutable(true, false)) {
+            AppLog.w(TAG, "[MODEL] не удалось сделать исполняемым " + file)
+        }
+    }
+
+    /** llama-server ищется рекурсивно: архивы llama.cpp кладут его на верхний уровень. */
+    internal fun findServerBinary(name: String): Path? = runCatching {
+        if (name.isBlank() || !Files.isDirectory(binDir)) return null
         var found: Path? = null
         Files.walkFileTree(binDir, object : SimpleFileVisitor<Path>() {
             override fun visitFile(file: Path, attrs: BasicFileAttributes): FileVisitResult {
-                if (found == null && file.fileName.toString().equals("llama-server.exe", ignoreCase = true)) found = file
+                if (found == null && file.fileName.toString().equals(name, ignoreCase = true)) found = file
                 return FileVisitResult.CONTINUE
             }
         })
@@ -275,10 +358,13 @@ object AssistantModel {
     /** Запуск сервера на первом свободном порту 18080…18089; повторный запуск гасит прежний. */
     suspend fun startServer(modelId: String): Int? = withContext(Dispatchers.IO) {
         stopServer()
-        val exe = findServerExe() ?: run {
-            status = Status.Failed("В архиве нет llama-server.exe")
+        val build = runtime()
+        val exe = findServerBinary(build.binaryName) ?: run {
+            status = Status.Failed("В архиве нет " + build.binaryName)
             return@withContext null
         }
+        // Linux-сборка приходит без бита исполнения после копирования/обновления.
+        if (build.archiveKind == ArchiveKind.TAR_GZ) makeExecutable(exe)
         val file = modelPath(modelId)
         if (!Files.isRegularFile(file) || Files.size(file) <= 0L) {
             status = Status.Failed("Сначала скачайте модель")
@@ -383,12 +469,16 @@ object AssistantModel {
         status = Status.NotInstalled
     }
 
+    /** Системный промпт называет ОС пользователя, а не «Windows» на всех платформах (FR-063). */
+    internal fun systemPrompt(context: String, osLabel: String = Platforms.current.osLabel): String =
+        "Ты помощник VPN-клиента X-BAR на " + osLabel + ". Отвечай по-русски, коротко и по делу. " +
+            "Опирайся на диагностику ниже; не выдумывай факты.\n" + context.take(3000)
+
     /** Ответ модели; null — ошибка или модель не запущена (экран переходит на правила). */
     suspend fun chat(question: String, context: String): String? = withContext(Dispatchers.IO) {
         val port = serverPort
         if (port <= 0 || !running) return@withContext null
-        val system = "Ты помощник VPN-клиента X-BAR на Windows. Отвечай по-русски, коротко и по делу. " +
-            "Опирайся на диагностику ниже; не выдумывай факты.\n" + context.take(3000)
+        val system = systemPrompt(context)
         val body = Json.encodeToString(
             kotlinx.serialization.json.JsonObject.serializer(),
             buildChatRequest(system, question),

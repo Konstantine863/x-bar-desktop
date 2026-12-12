@@ -300,7 +300,7 @@ fun AssistantScreen(model: AppModel, onBack: () -> Unit) {
 }
 
 @Composable
-private fun AssistantModelCard(
+internal fun AssistantModelCard(
     selected: String,
     status: AssistantModel.Status,
     onSelect: (String) -> Unit,

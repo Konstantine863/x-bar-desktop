@@ -101,7 +101,7 @@ wait_for_pid "$pid" 120
 stage="$(dirname "$archive")/staging-$version-$$"
 rm -rf "$stage"; mkdir -p "$stage"
 tar -xzf "$archive" -C "$stage" || fail 3
-[ -x "$stage/x-bar/bin/x-bar" ] || fail 4
+[ -x "$stage/X-BAR/bin/x-bar" ] || fail 4
 
 old="$app_root.old.$$"
 mv "$app_root" "$old" || fail 5

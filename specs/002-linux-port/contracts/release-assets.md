@@ -38,7 +38,7 @@ fun chooseUpdateAsset(assets: List<ReleaseAsset>): ReleaseAsset?
 Алгоритм (детерминированный, без сети):
 1. Отбросить `SHA256SUMS.txt`, файлы без `browser_download_url`, `size <= 0` и версию,
    которая не новее текущей (`compareVersionNames`).
-2. Windows + `InstallKind.WINDOWS_MSI` → первый `MSI`; `PORTABLE` → Windows zip.
+2. Windows + `InstallKind.WINDOWS_MSI` → первый `MSI`; `PORTABLE` → сначала `MSI` (обновляет установленную копию), если его нет — Windows zip.
 3. Linux + `LINUX_DEB` → `LINUX_DEB`; `PORTABLE` → `LINUX_TAR_GZ`.
 4. Если подходящего нет — `null` (UI: «Для вашей платформы нет обновления»), не
    подставлять чужой пакет.
