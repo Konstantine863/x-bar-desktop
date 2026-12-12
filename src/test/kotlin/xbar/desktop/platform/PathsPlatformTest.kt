@@ -19,7 +19,7 @@ class PathsPlatformTest {
             assertEquals(fake.appRoot, Paths.appDir)
             assertEquals(fake.coreExecutable.parent, Paths.coreDir)
             assertEquals(fake.coreExecutable, Paths.xrayExe)
-            assertEquals(fake.coreExecutable.parent.resolve("run.json"), Paths.runJson)
+            assertEquals(fake.dataDir.resolve("run.json"), Paths.runJson)
             assertEquals(fake.dataDir.resolve("updates"), Paths.updatesDir)
             assertEquals(fake.dataDir.resolve("logs"), Paths.logsDir)
         } finally {

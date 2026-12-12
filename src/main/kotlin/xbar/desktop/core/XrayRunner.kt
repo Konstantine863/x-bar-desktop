@@ -18,7 +18,8 @@ import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
 
 /**
- * Процесс ядра: run.json → xray.exe run -c run.json в каталоге core.
+ * Процесс ядра: конфиг в пользовательском dataDir/run.json → xray run -c <абсолютный путь>,
+ * рабочий каталог — core (geo-ассеты через XRAY_LOCATION_ASSET).
  * Аналог XrayRunner.cs и Android XrayEngine, но без Libv2ray/VpnService.
  * Процесс один на приложение (контракт core-process.md), поэтому состояние — в companion.
  */
@@ -49,7 +50,7 @@ class XrayRunner {
             AppLog.i(TAG, "Запуск ядра: " + exe)
 
             val started = try {
-                val builder = ProcessBuilder(command(exe))
+                val builder = ProcessBuilder(command(exe, Paths.runJson))
                     .directory(Paths.coreDir.toFile())
                     // Без окна консоли: stdin закрыт, stdout+stderr слиты в один поток чтения.
                     .redirectErrorStream(true)
@@ -172,7 +173,8 @@ class XrayRunner {
         const val API_PORT = 10085
 
         /** Команда запуска ядра; list-форма нужна для путей с пробелами и для Linux (T014). */
-        internal fun command(exe: Path): List<String> = listOf(exe.toString(), "run", "-c", "run.json")
+        internal fun command(exe: Path, config: Path): List<String> =
+            listOf(exe.toString(), "run", "-c", config.toAbsolutePath().toString())
 
         /** Переменная Xray с каталогом geo-ассетов (geoip.dat, geosite.dat). */
         private const val ASSET_ENV = "XRAY_LOCATION_ASSET"

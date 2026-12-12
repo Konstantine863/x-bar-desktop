@@ -44,9 +44,10 @@ class XrayRunnerLinuxTest {
     @Test
     fun commandMatchesCoreContract() {
         val exe = Path.of("/opt/x-bar/lib/app/resources/core/xray")
+        val config = Path.of("/home/u/.config/X-BAR/run.json")
         assertEquals(
-            listOf(exe.toString(), "run", "-c", "run.json"),
-            XrayRunner.command(exe),
+            listOf(exe.toString(), "run", "-c", config.toAbsolutePath().toString()),
+            XrayRunner.command(exe, config),
         )
     }
 
