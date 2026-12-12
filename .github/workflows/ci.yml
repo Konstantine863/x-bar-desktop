@@ -189,7 +189,7 @@ jobs:
 
       - name: Check deb contents
         run: |
-          set -euo pipefail
+          set -euxo pipefail
           deb="$(find build/compose/binaries/main -maxdepth 3 -type f -name 'x-bar_*_amd64.deb' -print -quit)"
           test -n "$deb" || { echo "::error::packageDeb produced no .deb"; exit 1; }
           echo "DEB=$deb" >> "$GITHUB_ENV"

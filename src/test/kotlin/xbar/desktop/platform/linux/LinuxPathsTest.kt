@@ -1,10 +1,12 @@
 package xbar.desktop.platform.linux
 
+import java.io.File
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import org.junit.jupiter.api.Assumptions.assumeTrue
 
 /**
  * T021 / FR-002: каталоги Linux берутся из XDG, относительный XDG_CONFIG_HOME
@@ -69,6 +71,8 @@ class LinuxPathsTest {
 
     @Test
     fun appRootResolvesSymlinkedLauncher() {
+        // POSIX symlink semantics; Windows temp paths resolve through 8.3/\?\ and are not the target of this test.
+        assumeTrue(File.separatorChar == '/', "POSIX symlink semantics")
         // deb: /usr/bin/x-bar -> /opt/x-bar/bin/x-bar; appRoot обязан быть /opt/x-bar.
         val optRoot = tmp.resolve("opt-x-bar")
         val launcher = optRoot.resolve("bin").resolve("x-bar")
