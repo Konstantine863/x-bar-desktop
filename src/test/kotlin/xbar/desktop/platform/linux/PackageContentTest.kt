@@ -50,9 +50,12 @@ class PackageContentTest {
 
     @Test
     fun buildStagesPlatformSpecificCoreIntoAppImage() {
-        assertContains(build, "from(layout.projectDirectory.dir(\"core/common\")) { into(\"common/core\") }")
-        assertContains(build, "from(layout.projectDirectory.dir(\"core/windows\")) { into(\"windows/core\") }")
-        assertContains(build, "from(layout.projectDirectory.dir(\"core/linux\")) { into(\"linux/core\") }")
+        assertContains(build, "from(layout.projectDirectory.dir(\"core/common\")) {")
+        assertContains(build, "into(\"common/core\")")
+        assertContains(build, "from(layout.projectDirectory.dir(\"core/windows\")) {")
+        assertContains(build, "into(\"windows/core\")")
+        assertContains(build, "from(layout.projectDirectory.dir(\"core/linux\")) {")
+        assertContains(build, "into(\"linux/core\")")
     }
 
     @Test

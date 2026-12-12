@@ -49,9 +49,20 @@ val isLinux = System.getProperty("os.name").lowercase().contains("linux")
 // чужие бинарники (xray.exe на Linux, xray на Windows) в пакет не попадают.
 val appResources = layout.buildDirectory.dir("appResources")
 val syncAppResources by tasks.registering(Sync::class) {
-    from(layout.projectDirectory.dir("core/common")) { into("common/core") }
-    from(layout.projectDirectory.dir("core/windows")) { into("windows/core") }
-    from(layout.projectDirectory.dir("core/linux")) { into("linux/core") }
+    // В пакет идут только runtime-файлы: README и LICENSE платформ дублируются
+    // (common + linux) и ломают prepareAppResources без стратегии дубликатов.
+    from(layout.projectDirectory.dir("core/common")) {
+        into("common/core")
+        include("geoip.dat", "geosite.dat", "LICENSE")
+    }
+    from(layout.projectDirectory.dir("core/windows")) {
+        into("windows/core")
+        include("xray.exe", "wintun.dll", "xray_no_window.cmd", "xray_no_window.ps1", "xray_no_window.vbs", "LICENSE-Wintun")
+    }
+    from(layout.projectDirectory.dir("core/linux")) {
+        into("linux/core")
+        include("xray")
+    }
     into(appResources)
 }
 

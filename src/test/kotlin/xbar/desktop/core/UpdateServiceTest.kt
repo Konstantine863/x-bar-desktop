@@ -29,7 +29,7 @@ class UpdateServiceTest {
 
     @Test
     fun newerReleasePicksMsiAndDigest() {
-        val result = UpdateService.parseRelease(release, "1.0.0")
+        val result = UpdateService.parseRelease(release, "1.0.0", WindowsPlatform(InstallKind.WINDOWS_MSI))
         val available = assertIs<UpdateService.CheckResult.Available>(result)
         assertEquals("1.1.0", available.latest)
         assertEquals("https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.1.0", available.releaseUrl)
@@ -41,7 +41,7 @@ class UpdateServiceTest {
 
     @Test
     fun sameVersionIsUpToDate() {
-        val result = UpdateService.parseRelease(release, "1.1.0")
+        val result = UpdateService.parseRelease(release, "1.1.0", WindowsPlatform(InstallKind.WINDOWS_MSI))
         val upToDate = assertIs<UpdateService.CheckResult.UpToDate>(result)
         assertEquals("1.1.0", upToDate.current)
     }
