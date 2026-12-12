@@ -205,6 +205,8 @@ jobs:
           dpkg-deb -e "$deb" deb-control
           test -f deb-control/postinst || { echo "::error::deb has no postinst"; exit 1; }
           grep -q 'cap_net_admin,cap_net_raw' deb-control/postinst
+          echo '--- postinst ---'
+          cat deb-control/postinst
           echo "Linux deb layout and contents are correct"
 
       - name: Check portable tar contents
@@ -228,7 +230,7 @@ jobs:
         run: |
           set -euo pipefail
           sudo apt-get update
-          sudo apt-get install -y "$PWD/$DEB"
+          sudo env DEBIAN_FRONTEND=noninteractive dpkg -i "$PWD/$DEB" || { echo "::error::dpkg install failed"; exit 1; }
           test -x /opt/x-bar/bin/x-bar
           test -f /usr/share/applications/x-bar.desktop
           xvfb-run -a /opt/x-bar/bin/x-bar --smoke-test
