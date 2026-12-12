@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -25,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.ApplicationScope
 import androidx.compose.ui.window.Window
 import androidx.compose.ui.window.WindowPosition
 import androidx.compose.ui.window.application
@@ -40,6 +42,8 @@ import xbar.desktop.data.InstanceLock
 import xbar.desktop.data.Paths
 import xbar.desktop.model.AppModel
 import xbar.desktop.model.SessionState
+import xbar.desktop.platform.OsFamily
+import xbar.desktop.platform.Platforms
 import xbar.desktop.ui.screens.AddSubscriptionScreen
 import xbar.desktop.ui.screens.AssistantScreen
 import xbar.desktop.ui.screens.DevScreen
@@ -49,13 +53,31 @@ import xbar.desktop.ui.screens.SettingsScreen
 import xbar.desktop.ui.theme.XbarTheme
 import xbar.desktop.ui.theme.settingsTheme
 import xbar.desktop.ui.blankIcon
-import xbar.desktop.win.Autostart
-import xbar.desktop.win.TitleBar
 
 /** Экраны приложения (навигация как в Android: servers / settings / add-subscription / logs / dev / assistant). */
 private enum class Screen { Servers, Settings, AddSubscription, Logs, Dev, Assistant }
 
-fun main() = application {
+fun main(args: Array<String>) {
+    val arguments = mainArguments(args)
+    // --smoke-test: проверка запуска на целевой ОС без окна, трея и ядра (FR-021).
+    // Root здесь разрешён: проверяется только сборка/пути/журнал.
+    if ("--smoke-test" in arguments) {
+        Paths.ensureDirs()
+        AppLog.i("App", "Smoke OK")
+        return
+    }
+    // GUI на Linux — обычный пользователь: TUN-права выдаются через pkexec, root ломает профиль
+    // в XDG-каталогах и запускает окно от суперпользователя (FR-030).
+    val platform = Platforms.current
+    if (platform.os == OsFamily.LINUX && platform.isElevated()) {
+        AppLog.e("App", "X-BAR не запускается от root: TUN-права выдаются через pkexec, GUI — обычный пользователь")
+        kotlin.system.exitProcess(1)
+    }
+    application { AppRoot(arguments) }
+}
+
+@Composable
+private fun ApplicationScope.AppRoot(arguments: List<String>) {
     Paths.ensureDirs()
     HwidStore.load()
     if (!InstanceLock.acquire()) {
@@ -63,17 +85,18 @@ fun main() = application {
         kotlin.system.exitProcess(0)
     }
     AppLog.i("App", "Запуск X-BAR")
+    AppLog.logPlatformInfo()
 
     val model = remember { AppModel() }
     AppLog.verbose = model.settings.verboseLogging
     AppLog.setRetentionDays(model.settings.logRetentionDays)
 
     // --settings открывает настройки сразу: так снимаются скриншоты без кликов.
-    var screen by remember { mutableStateOf(if ("--settings" in mainArguments()) Screen.Settings else Screen.Servers) }
-    var windowVisible by remember { mutableStateOf(true) }
+    var screen by remember { mutableStateOf(if ("--settings" in arguments) Screen.Settings else Screen.Servers) }
+    var windowVisible by remember { mutableStateOf(!("--tray" in arguments && Platforms.current.traySupported())) }
     var exitRequested by remember { mutableStateOf(false) }
     var pendingConnectApplied by remember { mutableStateOf(false) }
-    var autostart by remember { mutableStateOf(Autostart.isEnabled()) }
+    var autostart by remember { mutableStateOf(Platforms.current.autostartEnabled()) }
 
     // После запроса UAC старая копия выходит, чтобы новая заняла единственный экземпляр.
     LaunchedEffect(model.exitForRestart) {
@@ -89,7 +112,7 @@ fun main() = application {
     LaunchedEffect(Unit) {
         if (!pendingConnectApplied) {
             pendingConnectApplied = true
-            val target = mainArgumentsPendingConnect()
+            val target = mainArgumentsPendingConnect(arguments)
                 ?: model.profile.pendingConnect.takeIf { it.isNotBlank() }
             if (!target.isNullOrBlank()) {
                 val server = model.servers.firstOrNull { it.name == target }
@@ -119,7 +142,14 @@ fun main() = application {
 
     if (windowVisible) {
         Window(
-            onCloseRequest = { windowVisible = false },
+            onCloseRequest = {
+                when (TrayApp.closeAction(TrayApp.available)) {
+                    // Трей есть — окно прячется, процесс живёт в значке (Windows-поведение сохранено).
+                    TrayApp.CloseAction.HIDE -> windowVisible = false
+                    // Трея нет — выход, иначе процесс остался бы без окна и без значка.
+                    TrayApp.CloseAction.EXIT -> exitRequested = true
+                }
+            },
             state = windowState,
             title = "X-BAR",
             // «Фиксация окна»: держим окно поверх остальных, пока пользователь не выключит.
@@ -131,7 +161,7 @@ fun main() = application {
             val titleBarDark = settingsTheme(model.settings).isDark
             LaunchedEffect(titleBarDark) {
                 repeat(10) {
-                    if (TitleBar.applyDarkMode(window, titleBarDark)) return@LaunchedEffect
+                    if (Platforms.current.applyTitleBar(window, titleBarDark)) return@LaunchedEffect
                     delay(100)
                 }
             }
@@ -185,6 +215,12 @@ fun main() = application {
 
     // Трей на AWT (а не Compose Tray): Windows-уведомления доступны только у java.awt.TrayIcon.
     LaunchedEffect(Unit) {
+        if (!Platforms.current.traySupported()) {
+            AppLog.w("App", "Трей недоступен: нет SystemTray")
+            windowVisible = true
+            model.toast = "Системный трей недоступен — окно открыто"
+            return@LaunchedEffect
+        }
         val installed = TrayApp.install(
             image = trayImage(),
             tooltip = "X-BAR",
@@ -199,8 +235,9 @@ fun main() = application {
                         autostart = autostart,
                         onAutostart = { value ->
                             autostart = value
-                            Autostart.setEnabled(value)
                             model.updateSettings { s -> s.copy(autoStart = value) }
+                            val result = Platforms.current.setAutostart(value)
+                            if (!result.ok) model.toast = result.message ?: "Автозапуск не изменён"
                         },
                         onOpen = { windowVisible = true },
                         onExit = { exitRequested = true },
@@ -208,7 +245,14 @@ fun main() = application {
                 )
             },
         )
-        AppLog.i("App", if (installed) "Трей установлен" else "Трей недоступен: нет SystemTray")
+        if (installed) {
+            AppLog.i("App", "Трей установлен")
+        } else {
+            // TrayApp.install мог упасть не только из-за отсутствия SystemTray: --tray оставил бы окно скрытым.
+            AppLog.w("App", "Трей не установлен — окно открыто")
+            windowVisible = true
+            model.toast = "Системный трей недоступен — окно открыто"
+        }
     }
 
     LaunchedEffect(model.isConnected) {
@@ -277,7 +321,7 @@ private fun trayMenuItems(
     )
 }
 
-/** Переключение прокси/TUN из трея: TUN требует прав администратора (диалог — в главном окне). */
+/** Переключение прокси/TUN из трея: TUN требует прав (диалог и pkexec — в главном окне). */
 private fun toggleModeFromTray(model: AppModel) {
     if (model.settings.useTun) {
         model.setTunnelMode(false)
@@ -315,7 +359,7 @@ private fun BoxScope.ToastHost(model: AppModel) {
     }
 }
 
-private fun mainArguments(): List<String> {
+private fun mainArguments(args: Array<String> = emptyArray()): List<String> {
     // Launcher jpackage может не отдать аргументы через ProcessHandle — берём ещё и sun.java.command.
     val fromProcess = runCatching {
         ProcessHandle.current().info().arguments().orElse(emptyArray()).toList()
@@ -324,11 +368,10 @@ private fun mainArguments(): List<String> {
         ?.split(' ')
         ?.drop(1)
         .orEmpty()
-    return (fromProcess + fromCommand).distinct()
+    return (args.toList() + fromProcess + fromCommand).distinct()
 }
 
-private fun mainArgumentsPendingConnect(): String? {
-    val args = mainArguments()
-    val index = args.indexOf("--autoconnect")
-    return if (index >= 0 && index + 1 < args.size) args[index + 1] else null
+private fun mainArgumentsPendingConnect(arguments: List<String>): String? {
+    val index = arguments.indexOf("--autoconnect")
+    return if (index >= 0 && index + 1 < arguments.size) arguments[index + 1] else null
 }

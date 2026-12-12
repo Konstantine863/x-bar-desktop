@@ -2,6 +2,7 @@ package xbar.desktop.core
 
 import java.io.File
 import kotlin.test.Test
+import org.junit.jupiter.api.Assumptions.assumeTrue
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
@@ -38,6 +39,8 @@ class UpdateInstallerTest {
 
     @Test
     fun portableTargetIsEverythingOutsideProgramFiles() {
+        // portableTargetDir разбирает Windows-пути (Program Files); на Linux у теста нет смысла.
+        assumeTrue(File.separatorChar == '\\', "Windows path semantics")
         val installed = File(System.getenv("ProgramFiles") ?: "C:\\Program Files", "X-BAR\\X-BAR.exe").path
         assertNull(portableTargetDir(installed))
         val portable = portableTargetDir("C:\\X-BAR\\run\\X-BAR\\X-BAR.exe")

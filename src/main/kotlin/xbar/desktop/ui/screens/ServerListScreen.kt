@@ -99,6 +99,9 @@ import xbar.desktop.model.Provider
 import xbar.desktop.model.Server
 import xbar.desktop.model.SessionState
 import xbar.desktop.model.SettingsMerge
+import xbar.desktop.platform.Platforms
+import xbar.desktop.platform.TunAccess
+import xbar.desktop.platform.TunElevationMode
 import xbar.desktop.ui.Strings
 import xbar.desktop.ui.components.CompactIconButton
 import xbar.desktop.ui.components.FlagBadge
@@ -155,6 +158,10 @@ private const val TEXT_TUN_TITLE = "Виртуальный адаптер X-BAR"
 private const val TEXT_TUN_QUESTION =
     "Режим TUN создаёт сетевой адаптер и требует прав администратора.\n\nПерезапустить X-BAR с правами администратора?"
 private const val TEXT_TUN_RESTART = "Перезапустить"
+private const val TEXT_TUN_GRANT_QUESTION =
+    "Режим TUN создаёт сетевой адаптер и требует прав администратора. " +
+        "Права выдаются через pkexec (cap_net_admin, cap_net_raw); пароль запросит система."
+private const val TEXT_TUN_GRANT = "Выдать права"
 private const val TEXT_TUN_STAY_PROXY = "Остаться на прокси"
 private const val TEXT_PIN_PROVIDER = "Закрепить сверху"
 private const val TEXT_UNPIN_PROVIDER = "Открепить"
@@ -462,8 +469,17 @@ fun ServerListScreen(
 
         // TUN без прав администратора: спрашиваем, как ApplyMode в WPF (MainWindow.xaml.cs:159-204).
         if (showTunElevation) {
+            val access = model.tunAccessState
+            val mode = Platforms.current.tunElevationMode
             TunElevationOverlay(
-                onRestart = {
+                question = when {
+                    access is TunAccess.Unsupported -> access.reason
+                    mode == TunElevationMode.GRANT_CAPABILITIES -> TEXT_TUN_GRANT_QUESTION
+                    else -> TEXT_TUN_QUESTION
+                },
+                grantLabel = if (mode == TunElevationMode.GRANT_CAPABILITIES) TEXT_TUN_GRANT else TEXT_TUN_RESTART,
+                showGrant = access !is TunAccess.Unsupported,
+                onGrant = {
                     showTunElevation = false
                     model.restartElevated()
                 },
@@ -483,7 +499,10 @@ fun ServerListScreen(
  */
 @Composable
 private fun TunElevationOverlay(
-    onRestart: () -> Unit,
+    question: String,
+    grantLabel: String,
+    showGrant: Boolean,
+    onGrant: () -> Unit,
     onStayProxy: () -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -513,7 +532,7 @@ private fun TunElevationOverlay(
                 )
                 Spacer(Modifier.height(10.dp))
                 Text(
-                    text = TEXT_TUN_QUESTION,
+                    text = question,
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -526,9 +545,11 @@ private fun TunElevationOverlay(
                     TextButton(onClick = onStayProxy) {
                         Text(TEXT_TUN_STAY_PROXY, maxLines = 1, softWrap = false)
                     }
-                    Spacer(Modifier.width(4.dp))
-                    TextButton(onClick = onRestart) {
-                        Text(TEXT_TUN_RESTART, maxLines = 1, softWrap = false)
+                    if (showGrant) {
+                        Spacer(Modifier.width(4.dp))
+                        TextButton(onClick = onGrant) {
+                            Text(grantLabel, maxLines = 1, softWrap = false)
+                        }
                     }
                 }
             }

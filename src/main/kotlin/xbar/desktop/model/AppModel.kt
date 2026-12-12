@@ -20,6 +20,7 @@ import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Proxy
 import java.net.URL
+import java.nio.file.Path
 import java.util.UUID
 import xbar.desktop.core.StatsClient
 import xbar.desktop.core.SubscriptionManager
@@ -28,11 +29,9 @@ import xbar.desktop.core.toProvider
 import xbar.desktop.core.XrayConfig
 import xbar.desktop.core.UpdateService
 import xbar.desktop.core.XrayRunner
-import xbar.desktop.core.buildUpdateHelperScript
 import xbar.desktop.core.installerVersion
 import xbar.desktop.core.isStaleInstaller
 import xbar.desktop.core.parseInstallResult
-import xbar.desktop.core.portableTargetDir
 import xbar.desktop.data.AppLog
 import xbar.desktop.data.BackupManager
 import xbar.desktop.data.Paths
@@ -40,9 +39,11 @@ import xbar.desktop.data.InstanceLock
 import xbar.desktop.data.Profile
 import xbar.desktop.data.Profiles
 import xbar.desktop.data.Settings
-import xbar.desktop.win.Admin
 import xbar.desktop.ui.AppVersion
-import xbar.desktop.win.SystemProxy
+import xbar.desktop.platform.Platform
+import xbar.desktop.platform.Platforms
+import xbar.desktop.platform.TunAccess
+import xbar.desktop.platform.TunRequestResult
 
 /**
  * Состояние приложения: профиль (провайдеры, узлы, настройки) и сессия туннеля.
@@ -71,6 +72,10 @@ class AppModel(initial: Profile = Profiles.load()) {
 
     private val runner = XrayRunner()
     private var stats: StatsClient? = null
+    private val platform: Platform get() = Platforms.current
+
+    /** Системный прокси включён этим запуском: выключаем только то, что включили сами. */
+    private var systemProxyApplied = false
 
     // Сторожевой таймер (watchdog): простой трафика 30 с → перезапуск ядра, не больше трёх раз.
     private var watchdogJob: Job? = null
@@ -374,17 +379,22 @@ class AppModel(initial: Profile = Profiles.load()) {
         scope.launch { connectInternal(server) }
     }
 
-    private suspend fun connectInternal(server: Server) {
+    internal suspend fun connectInternal(server: Server) {
         if (sessionState == SessionState.Connected || sessionState == SessionState.Connecting) {
             disconnect()
         }
         selectServer(server.id)
-        // TUN без прав администратора не поднимется: не подменяем режим молча.
-        if (settings.useTun && !Admin.isElevated) {
-            setState(
-                SessionState.Error,
-                "Режим TUN требует прав администратора: перезапустите X-BAR с повышением.",
-            )
+        // TUN без прав не поднимется: режим не подменяем молча, показываем причину от ОС.
+        // getcap — внешний процесс: уводим его с EDT, чтобы UI не замирал.
+        val access = withContext(Dispatchers.IO) { platform.tunAccess() }
+        if (settings.useTun && access !is TunAccess.Granted) {
+            val reason = when (access) {
+                is TunAccess.Missing -> access.reason
+                is TunAccess.Unsupported -> access.reason
+                is TunAccess.Unknown -> access.reason
+                TunAccess.Granted -> ""
+            }
+            setState(SessionState.Error, "Режим TUN недоступен: " + reason)
             return
         }
         setState(SessionState.Connecting)
@@ -393,7 +403,7 @@ class AppModel(initial: Profile = Profiles.load()) {
 
     /** Сборка конфига, запуск ядра и системного прокси. false — состояние уже Error. */
     private suspend fun launchCore(server: Server): Boolean {
-        val useTun = settings.useTun && Admin.isElevated
+        val useTun = settings.useTun && withContext(Dispatchers.IO) { platform.tunAccess() } is TunAccess.Granted
         val config = runCatching {
             XrayConfig.buildConfig(
                 servers = groupServers(server),
@@ -416,7 +426,19 @@ class AppModel(initial: Profile = Profiles.load()) {
         }
 
         if (!useTun && settings.systemProxy) {
-            runCatching { SystemProxy.enable("127.0.0.1", settings.httpPort) }
+            // gsettings/kwriteconfig ждут появления порта до 2 с — не на EDT.
+            val proxy = withContext(Dispatchers.IO) {
+                runCatching { platform.setSystemProxy(true, "127.0.0.1", settings.httpPort) }
+            }
+            proxy
+                .onSuccess { result ->
+                    when {
+                        !result.supported -> toast =
+                            "Системный прокси не поддерживается — настройте прокси вручную: 127.0.0.1:" + settings.httpPort
+                        !result.ok -> AppLog.w("Session", "Системный прокси не включён: " + (result.message ?: "неизвестная ошибка"))
+                        else -> systemProxyApplied = true
+                    }
+                }
                 .onFailure { AppLog.w("Session", "Системный прокси не включён: " + it.message) }
         }
 
@@ -485,8 +507,13 @@ class AppModel(initial: Profile = Profiles.load()) {
         stats?.stop()
         stats = null
         runner.stop()
-        if (settings.systemProxy) {
-            runCatching { SystemProxy.disable() }.onFailure { AppLog.w("Session", "Прокси не выключен: " + it.message) }
+        if (systemProxyApplied) {
+            runCatching { platform.setSystemProxy(false, "127.0.0.1", settings.httpPort) }
+                .onSuccess { result ->
+                    if (!result.ok) AppLog.w("Session", "Прокси не выключен: " + (result.message ?: "неизвестная ошибка"))
+                }
+                .onFailure { AppLog.w("Session", "Прокси не выключен: " + it.message) }
+            systemProxyApplied = false
         }
         setState(SessionState.Disconnected)
         AppLog.i("Session", "Отключено")
@@ -499,7 +526,10 @@ class AppModel(initial: Profile = Profiles.load()) {
         stats?.stop()
         stats = null
         runner.stop()
-        if (settings.systemProxy) runCatching { SystemProxy.disable() }
+        if (systemProxyApplied) {
+            runCatching { platform.setSystemProxy(false, "127.0.0.1", settings.httpPort) }
+            systemProxyApplied = false
+        }
         runCatching { xbar.desktop.core.AssistantModel.stopServer() }
         scope.cancel()
     }
@@ -661,7 +691,10 @@ class AppModel(initial: Profile = Profiles.load()) {
     // ------------------------------------------------------------ режим туннеля
 
     /** TUN требует прав администратора: без них UI показывает диалог и вызывает [restartElevated]. */
-    val tunNeedsElevation: Boolean get() = !Admin.isElevated
+    val tunNeedsElevation: Boolean get() = platform.tunAccess() !is TunAccess.Granted
+
+    /** Состояние прав TUN: UI отличает Missing (можно выдать) от Unsupported (нельзя). */
+    val tunAccessState: TunAccess get() = platform.tunAccess()
 
     fun setTunnelMode(tun: Boolean) = updateSettings { it.copy(useTun = tun) }
 
@@ -681,13 +714,23 @@ class AppModel(initial: Profile = Profiles.load()) {
         )
         persist()
         InstanceLock.release()
-        if (Admin.restartElevated(name.ifBlank { null })) {
-            exitForRestart = true
-        } else {
-            InstanceLock.acquire()
-            profile = profile.copy(settings = profile.settings.copy(useTun = false), pendingConnect = "")
-            persist()
-            toast = "Запуск с правами администратора отменён"
+        val result = platform.requestTunAccess(name.ifBlank { null })
+        when (result.outcome) {
+            TunRequestResult.Outcome.RESTARTING -> exitForRestart = true
+            TunRequestResult.Outcome.GRANTED -> {
+                // Linux: capabilities выданы на месте, приложение продолжает работать.
+                // Блокировку возвращаем, иначе рядом сможет стартовать второй экземпляр.
+                InstanceLock.acquire()
+                profile = profile.copy(pendingConnect = "")
+                persist()
+                toast = "Права TUN выданы"
+            }
+            else -> {
+                InstanceLock.acquire()
+                profile = profile.copy(settings = profile.settings.copy(useTun = false), pendingConnect = "")
+                persist()
+                toast = result.message ?: "Запуск с правами администратора отменён"
+            }
         }
     }
 
@@ -796,8 +839,9 @@ class AppModel(initial: Profile = Profiles.load()) {
     }
 
     /**
-     * Запускает установщик. Для MSI-сборки помощник PowerShell ждёт выхода X-BAR,
-     * ставит MSI и снова запускает приложение (запрос UAC покажет msiexec).
+     * Запускает установщик через Platform: Windows ставит MSI помощником PowerShell,
+     * Linux — .deb через pkexec или tar.gz распаковкой. Помощник обеих ОС ждёт выхода
+     * X-BAR, ставит пакет и перезапускает приложение (UAC/pkexec покажет установщик).
      */
     fun installUpdate() {
         val file = updateReadyFile
@@ -816,46 +860,22 @@ class AppModel(initial: Profile = Profiles.load()) {
             checkUpdates()
             return
         }
+        // Путь запущенного jpackage-приложения: Windows без него ставит MSI отдельным окном,
+        // Linux — что именно перезапустить; в тестах и при запуске из jar его нет.
         val exePath = System.getProperty("jpackage.app-path")
-        if (exePath == null) {
-            // Портативная сборка: установщик откроется отдельным окном, X-BAR продолжит работу.
-            val ok = runCatching {
-                ProcessBuilder("msiexec.exe", "/i", file.absolutePath).start()
-            }.isSuccess
-            updateStatus = if (ok) "Открыт установщик MSI — завершите установку в его окне" else "Не удалось запустить установщик"
-            return
-        }
         val targetVersion = version ?: AppVersion.VERSION
-        val ok = runCatching { launchUpdateHelper(file, exePath, targetVersion, portableTargetDir(exePath)) }
-            .onFailure { AppLog.e("Update", "Помощник установки не запущен", it) }
-            .isSuccess
-        if (ok) {
-            updateStatus = "Устанавливаю обновление — X-BAR перезапустится"
-            exitForUpdate = true
+        val result = platform.installUpdate(file.toPath(), targetVersion, exePath?.let(Path::of))
+        if (result.launched) {
+            updateStatus = result.message ?: "Устанавливаю обновление…"
+            exitForUpdate = updateExitRequired(result.launched, exePath)
+            AppLog.i("Update", "Установщик запущен: " + file.name + (if (exePath == null) " (без exePath)" else ""))
         } else {
-            updateStatus = "Не удалось запустить установщик"
+            updateStatus = result.message ?: "Не удалось запустить установщик"
+            AppLog.e("Update", "Установщик не запущен: " + file.name)
         }
     }
 
-    private fun launchUpdateHelper(msi: java.io.File, exePath: String, version: String, portableTarget: String?) {
-        val pid = ProcessHandle.current().pid()
-        val script = Paths.updatesDir.resolve("install-update.ps1")
-        val result = Paths.updatesDir.resolve("update-result.txt")
-        java.nio.file.Files.createDirectories(script.parent)
-        val text = buildUpdateHelperScript(pid, msi.absolutePath, exePath, version, result.toString(), portableTarget)
-        // BOM обязателен: PowerShell 5.1 иначе читает кириллицу в пути как ANSI.
-        java.nio.file.Files.writeString(script, "\uFEFF" + text, Charsets.UTF_8)
-        runCatching { java.nio.file.Files.deleteIfExists(result) }
-        ProcessBuilder(
-            "powershell.exe", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", script.toString(),
-        )
-            .redirectErrorStream(true)
-            .redirectOutput(Paths.updatesDir.resolve("install-update.log").toFile())
-            .start()
-        AppLog.i("Update", "Помощник установки запущен: " + msi.name)
-    }
-
-    /** Сообщение после перезапуска: помощник пишет, установился ли MSI. */
+    /** Сообщение после перезапуска: помощник пишет, установился ли пакет. */
     private fun reportInstallResult() {
         val file = Paths.updatesDir.resolve("update-result.txt")
         if (!java.nio.file.Files.exists(file)) return
@@ -910,6 +930,13 @@ class AppModel(initial: Profile = Profiles.load()) {
             .onFailure { AppLog.w("Settings", "Не удалось сохранить настройки: " + it.message) }
     }
 }
+
+/**
+ * Нужно ли выходить после запуска установщика. Помощник Windows (PowerShell) и Linux (sh)
+ * ждёт PID приложения и перезапускает его — тогда выходим. Портативный MSI на Windows
+ * открывается отдельным окном без ожидания PID, и приложение продолжает работать.
+ */
+internal fun updateExitRequired(launched: Boolean, exePath: String?): Boolean = launched && exePath != null
 
 /** Прибавить дельты трафика к счётчикам сессии. */
 fun TrafficStats.plus(uploadDelta: Long, downloadDelta: Long): TrafficStats = copy(

@@ -5,11 +5,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import xbar.desktop.data.AppLog
 import xbar.desktop.data.Paths
+import xbar.desktop.platform.Platforms
 import java.io.IOException
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
+import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -30,8 +32,8 @@ class XrayRunner {
      */
     suspend fun start(configJson: String): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
-            val exe = Paths.xrayExe
-            if (!Files.exists(exe)) throw IllegalStateException("Не найден xray.exe")
+            val exe = Platforms.current.coreExecutable
+            if (!Files.exists(exe)) throw IllegalStateException("Ядро не найдено: " + exe)
             synchronized(lock) {
                 val existing = process
                 if (existing != null && existing.isAlive) throw IllegalStateException("Ядро уже запущено")
@@ -47,13 +49,17 @@ class XrayRunner {
             AppLog.i(TAG, "Запуск ядра: " + exe)
 
             val started = try {
-                ProcessBuilder(exe.toString(), "run", "-c", "run.json")
+                val builder = ProcessBuilder(command(exe))
                     .directory(Paths.coreDir.toFile())
                     // Без окна консоли: stdin закрыт, stdout+stderr слиты в один поток чтения.
                     .redirectErrorStream(true)
-                    .start()
+                // После разделения core geoip.dat лежит не рядом с xray.exe (core/common).
+                geoAssetDir(Paths.coreDir, Platforms.current.appRoot)?.let {
+                    builder.environment()[ASSET_ENV] = it.toString()
+                }
+                builder.start()
             } catch (t: IOException) {
-                throw IllegalStateException("xray.exe не запустился: " + t.message, t)
+                throw IllegalStateException("Ядро не запустилось: " + t.message, t)
             }
             synchronized(lock) { process = started }
             pumpLines(started)
@@ -164,6 +170,29 @@ class XrayRunner {
 
         /** Порт stats API ядра: по нему проверяем готовность, его же опрашивает StatsClient. */
         const val API_PORT = 10085
+
+        /** Команда запуска ядра; list-форма нужна для путей с пробелами и для Linux (T014). */
+        internal fun command(exe: Path): List<String> = listOf(exe.toString(), "run", "-c", "run.json")
+
+        /** Переменная Xray с каталогом geo-ассетов (geoip.dat, geosite.dat). */
+        private const val ASSET_ENV = "XRAY_LOCATION_ASSET"
+
+        /**
+         * Каталог для XRAY_LOCATION_ASSET: после разделения core на common/windows
+         * geoip.dat лежит не рядом с xray.exe (core/common, resources/common/core).
+         * null — ассет уже рядом с ядром или не найден: переменную не выставляем,
+         * ядро берёт ассеты из своего каталога.
+         */
+        internal fun geoAssetDir(coreDir: Path, appRoot: Path): Path? {
+            if (Files.isRegularFile(coreDir.resolve("geoip.dat"))) return null
+            return listOf(
+                appRoot.resolve("core").resolve("common"),
+                appRoot.resolve("resources").resolve("common").resolve("core"),
+                appRoot.resolve("app").resolve("resources").resolve("common").resolve("core"),
+                appRoot.resolve("resources").resolve("core"),
+                appRoot.resolve("app").resolve("resources").resolve("core"),
+            ).firstOrNull { Files.isRegularFile(it.resolve("geoip.dat")) }
+        }
 
         private const val SOCKS_HOST = "127.0.0.1"
         private const val READY_TIMEOUT_MS = 5_000L

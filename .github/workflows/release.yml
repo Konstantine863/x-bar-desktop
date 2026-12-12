@@ -1,17 +1,23 @@
 name: Release
 
-# A tag is a release: build the MSI and the portable zip, publish a GitHub Release.
-# Тег — это релиз: собираем MSI и портативный архив, публикуем GitHub Release.
+# A tag is a release: build the MSI, the Windows portable zip, the Linux deb and the
+# Linux portable tar.gz, verify all four packages, then publish one GitHub Release.
+# Тег — это релиз: собираем MSI, Windows-zip, Linux deb и tar.gz, проверяем состав
+# и публикуем один GitHub Release с общим SHA256SUMS.txt.
 on:
   push:
     tags: [ 'v*.*.*' ]
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    name: Build & publish Windows packages
+  windows:
+    name: Windows packages
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -28,32 +34,236 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run CI workflow tests
-        if: startsWith(github.ref, 'refs/tags/')
         shell: pwsh
         run: ./scripts/ci/Test-CiWorkflow.ps1 -Tag
-
-      - name: Prepare the release body
-        if: startsWith(github.ref, 'refs/tags/')
-        shell: pwsh
-        run: |
-          $version = (Select-String -Path build.gradle.kts -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
-          [IO.File]::AppendAllText($env:GITHUB_ENV, "VERSION=$version`n")
-          Copy-Item "docs/releases/v$version.md" release-body.md
 
       - name: Build MSI and portable zip
         shell: pwsh
         run: |
           $env:X_BAR_JDK = $env:JAVA_HOME
-          .\gradlew.bat release --console=plain
+          .\gradlew.bat test release --console=plain
 
-      - name: Checksums
+      - name: Check Windows artifacts
         shell: pwsh
         run: |
-          Remove-Item dist/SHA256SUMS.txt -ErrorAction SilentlyContinue
-          Get-ChildItem dist -File | ForEach-Object {
-            "$((Get-FileHash $_.FullName -Algorithm SHA256).Hash)  $($_.Name)" |
-              Tee-Object -FilePath dist/SHA256SUMS.txt -Append
+          $version = (Select-String -Path build.gradle.kts -Pattern '^version = "(.+)"$').Matches[0].Groups[1].Value
+          $msi = "dist/X-BAR-$version.msi"
+          $zip = "dist/X-BAR-$version-win-x64-portable.zip"
+          if (-not (Test-Path $msi)) { Write-Error "Missing $msi"; exit 1 }
+          if (-not (Test-Path $zip)) { Write-Error "Missing $zip"; exit 1 }
+          # bsdtar из Windows умеет читать zip: состав проверяется без распаковки.
+          tar -tf $zip > win-zip.txt
+          if ($LASTEXITCODE -ne 0) { Write-Error "Cannot list $zip"; exit 1 }
+          $entries = Get-Content win-zip.txt
+          foreach ($required in @("core/xray.exe", "core/wintun.dll")) {
+            if (-not ($entries -match ([regex]::Escape($required) + '$'))) {
+              Write-Error "Windows zip has no $required"; exit 1
+            }
           }
+          if ($entries -match '(^|/)core/xray$') {
+            Write-Error "Windows zip must not contain the Linux core/xray"; exit 1
+          }
+          Write-Host "Windows artifacts contain their own core and no Linux xray"
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-release-windows
+          path: |
+            build/test-results/test
+            build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload Windows packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-packages
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux packages
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build deb and portable tar
+        run: |
+          chmod +x gradlew
+          export X_BAR_JDK="$JAVA_HOME"
+          xvfb-run -a ./gradlew test release --console=plain
+
+      - name: Collect packages into dist
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          for file in build/compose/binaries/main/deb/*.deb; do
+            [ -e "$file" ] && cp -f "$file" dist/
+          done
+          for file in build/compose/binaries/main/*-linux-x64-portable.tar.gz; do
+            [ -e "$file" ] && cp -f "$file" dist/
+          done
+          rm -f dist/SHA256SUMS.txt
+          ls -l dist
+
+      - name: Check Linux artifacts and smoke test the app image
+        run: |
+          set -euo pipefail
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts | head -n1)"
+          deb="$(find dist build/compose/binaries/main/deb -maxdepth 1 -type f -name "x-bar_${version}*_amd64.deb" -print -quit)"
+          tarfile="$(find dist build/compose/binaries/main -maxdepth 1 -type f -name "X-BAR-${version}-linux-x64-portable.tar.gz" -print -quit)"
+          test -n "$deb" || { echo "::error::missing Linux deb"; exit 1; }
+          test -n "$tarfile" || { echo "::error::missing Linux portable tar.gz"; exit 1; }
+          echo "DEB=$deb" >> "$GITHUB_ENV"
+          echo "TAR=$tarfile" >> "$GITHUB_ENV"
+          dpkg-deb -c "$deb" > deb-contents.txt
+          grep -Eq '/opt/x-bar/lib/app/resources/core/xray$' deb-contents.txt
+          if grep -Eq 'xray\.exe|wintun\.dll|xray_no_window' deb-contents.txt; then
+            echo "::error::Linux deb contains Windows-only core files"; exit 1
+          fi
+          tar -tzf "$tarfile" > tar-contents.txt
+          grep -Eq '(^|/)core/xray$' tar-contents.txt
+          if grep -Eq 'xray\.exe|wintun\.dll|xray_no_window' tar-contents.txt; then
+            echo "::error::Linux tar.gz contains Windows-only core files"; exit 1
+          fi
+          app="$(find build/compose/binaries/main/app -maxdepth 3 -type f -path '*/bin/x-bar' -print -quit)"
+          test -n "$app" || { echo "::error::missing app image launcher"; exit 1; }
+          xvfb-run -a "$app" --smoke-test
+
+      - name: Install deb and smoke test
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y "$PWD/$DEB"
+          test -x /opt/x-bar/bin/x-bar
+          xvfb-run -a /opt/x-bar/bin/x-bar --smoke-test
+          test -f "$HOME/.config/X-BAR/logs/app.log"
+          grep -q 'Smoke OK' "$HOME/.config/X-BAR/logs/app.log"
+
+      - name: Extract portable tar and smoke test
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/x-bar-portable"
+          rm -rf "$work"
+          mkdir -p "$work"
+          tar -xzf "$TAR" -C "$work"
+          launcher="$(find "$work" -maxdepth 3 -type f -path '*/bin/x-bar' -print -quit)"
+          test -n "$launcher" || { echo "::error::no bin/x-bar in the portable tar"; exit 1; }
+          test -x "$launcher" || { echo "::error::bin/x-bar lost its executable bit"; exit 1; }
+          xvfb-run -a "$launcher" --smoke-test
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-release-linux
+          path: |
+            build/test-results/test
+            build/reports/tests/test
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Upload Linux packages
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-packages
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish release
+    needs: [windows, linux]
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download packages
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: '*-packages'
+          merge-multiple: true
+
+      - name: Verify version, tag and package contents
+        run: |
+          set -euo pipefail
+          command -v unzip >/dev/null || { sudo apt-get update; sudo apt-get install -y unzip; }
+          version="$(sed -n 's/^version = "\(.*\)"$/\1/p' build.gradle.kts | head -n1)"
+          test -n "$version" || { echo "::error::cannot read version from build.gradle.kts"; exit 1; }
+          test "$GITHUB_REF_NAME" = "v$version" || {
+            echo "::error::tag $GITHUB_REF_NAME does not match version $version"; exit 1
+          }
+          notes="docs/releases/v$version.md"
+          test -f "$notes" || { echo "::error::missing release notes: $notes"; exit 1; }
+          cp "$notes" release-body.md
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          rm -f dist/SHA256SUMS.txt
+          # jpackage может добавить Debian-ревизию: приводим имя к контрактному.
+          for file in dist/x-bar_*_amd64.deb; do
+            [ -e "$file" ] || continue
+            base="$(basename "$file")"
+            if [[ "$base" =~ ^x-bar_([0-9]+\.[0-9]+\.[0-9]+)-[0-9]+_amd64\.deb$ ]]; then
+              mv "$file" "dist/x-bar_${BASH_REMATCH[1]}_amd64.deb"
+            fi
+          done
+          msi="dist/X-BAR-${version}.msi"
+          zip="dist/X-BAR-${version}-win-x64-portable.zip"
+          deb="dist/x-bar_${version}_amd64.deb"
+          tarfile="dist/X-BAR-${version}-linux-x64-portable.tar.gz"
+          for file in "$msi" "$zip" "$deb" "$tarfile"; do
+            test -f "$file" || { echo "::error::missing release asset: $file"; exit 1; }
+          done
+          count="$(find dist -maxdepth 1 -type f \( -name '*.msi' -o -name '*.zip' -o -name '*.deb' -o -name '*.tar.gz' \) | wc -l)"
+          test "$count" -eq 4 || { echo "::error::expected 4 packages, found $count"; exit 1; }
+          # Состав: Linux без Windows-ядра, Windows без Linux-ядра.
+          dpkg-deb -c "$deb" > deb.list
+          tar -tzf "$tarfile" > tar.list
+          unzip -l "$zip" > zip.list
+          if grep -Eq 'xray\.exe|wintun\.dll|xray_no_window' deb.list tar.list; then
+            echo "::error::Linux packages contain Windows-only core files"; exit 1
+          fi
+          grep -Eq '(^|/)core/xray$' deb.list
+          grep -Eq '(^|/)core/xray$' tar.list
+          grep -Eq 'core/xray\.exe$' zip.list
+          grep -Eq 'core/wintun\.dll$' zip.list
+          if grep -Eq '(^|/)core/xray$' zip.list; then
+            echo "::error::Windows package contains the Linux core/xray"; exit 1
+          fi
+          mkdir -p deb-control
+          dpkg-deb -e "$deb" deb-control
+          test -f deb-control/postinst || { echo "::error::deb has no postinst"; exit 1; }
+          grep -q 'cap_net_admin,cap_net_raw' deb-control/postinst
+          # MSI — OLE-контейнер; вложенный образ проверен в job windows.
+          if [ "$(head -c 4 "$msi" | od -An -tx1 | tr -d ' \n')" != "d0cf11e0" ]; then
+            echo "::error::$msi is not a Windows Installer package"; exit 1
+          fi
+          echo "Release assets verified: 4 packages with correct platform contents."
+
+      - name: Generate and verify SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          cd dist
+          sha256sum -- *.msi *.zip *.deb *.tar.gz > SHA256SUMS.txt
+          test "$(wc -l < SHA256SUMS.txt)" -eq 4
+          sha256sum --check --strict SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
@@ -63,4 +273,6 @@ jobs:
           files: |
             dist/*.msi
             dist/*.zip
+            dist/*.deb
+            dist/*.tar.gz
             dist/SHA256SUMS.txt

@@ -16,13 +16,18 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import xbar.desktop.data.AppLog
+import xbar.desktop.platform.AssetKind
+import xbar.desktop.platform.OsFamily
+import xbar.desktop.platform.Platform
+import xbar.desktop.platform.Platforms
+import xbar.desktop.platform.ReleaseAsset
 
 /** Проверка и скачивание обновлений по GitHub Releases. Установку запускает AppModel. */
 object UpdateService {
 
     private const val TAG = "Update"
 
-    /** Установщик MSI из последнего релиза: URL, размер и SHA-256 из GitHub API (если есть). */
+    /** Выбранный платформой пакет: URL, размер и SHA-256 из GitHub API (если есть). */
     data class Asset(val name: String, val url: String, val size: Long, val sha256: String?)
 
     sealed interface CheckResult {
@@ -65,8 +70,16 @@ object UpdateService {
         result
     }
 
-    /** Разбор ответа releases/latest: тег, страница релиза и первый MSI-ассет. */
-    internal fun parseRelease(body: String, current: String): CheckResult {
+    /**
+     * Разбор ответа releases/latest: тег, страница релиза и пакет, который выбрала платформа.
+     * Все ассеты (MSI/zip/deb/tar.gz) описываются [ReleaseAsset], выбор — за
+     * [Platform.chooseUpdateAsset]; чужой пакет не подставляется.
+     */
+    internal fun parseRelease(
+        body: String,
+        current: String,
+        platform: Platform = Platforms.current,
+    ): CheckResult {
         val root = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull()
             ?: return CheckResult.Failed("ответ GitHub не JSON")
         val tag = root["tag_name"]?.jsonPrimitive?.contentOrNull
@@ -75,22 +88,52 @@ object UpdateService {
         val page = root["html_url"]?.jsonPrimitive?.contentOrNull
             ?: "https://github.com/Konstantine863/x-bar-desktop/releases/latest"
         if (compareVersionNames(tag, current) <= 0) return CheckResult.UpToDate(current)
-        return CheckResult.Available(tag, page, msiAsset(root["assets"] as? JsonArray))
+        val chosen = platform.chooseUpdateAsset(releaseAssets(root["assets"] as? JsonArray))
+            ?: return CheckResult.Failed(noAssetMessage(platform))
+        return CheckResult.Available(
+            tag,
+            page,
+            Asset(chosen.name, chosen.url, chosen.size, chosen.sha256),
+        )
     }
 
-    private fun msiAsset(assets: JsonArray?): Asset? {
-        if (assets == null) return null
-        val found = assets.mapNotNull { it as? JsonObject }.firstOrNull { asset ->
-            val name = asset["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-            name.endsWith(".msi", ignoreCase = true)
-        } ?: return null
-        val name = found["name"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        val url = found["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
-        if (name.isBlank() || !url.startsWith("https://")) return null
-        val size = found["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
-        val digest = found["digest"]?.jsonPrimitive?.contentOrNull
-            ?.removePrefix("sha256:")?.takeIf { it.length == 64 }
-        return Asset(name, url, size, digest)
+    /** Сообщение для UI/лога, когда в релизе нет пакета под текущую платформу. */
+    internal fun noAssetMessage(platform: Platform): String = when (platform.os) {
+        OsFamily.LINUX -> "Нет пакета для платформы Linux (нужен .deb или .tar.gz)"
+        OsFamily.WINDOWS -> "Нет пакета для платформы Windows (нужен .msi или .zip)"
+        OsFamily.UNSUPPORTED -> "Нет пакета обновления для этой платформы"
+    }
+
+    /**
+     * Ассеты ответа GitHub: имя, HTTPS-ссылка, размер, digest и тип по расширению.
+     * Мусор (без ссылки, size <= 0, SHA256SUMS.txt и чужие файлы) отбрасывается.
+     */
+    private fun releaseAssets(assets: JsonArray?): List<ReleaseAsset> {
+        if (assets == null) return emptyList()
+        return assets.mapNotNull { element ->
+            val asset = element as? JsonObject ?: return@mapNotNull null
+            val name = asset["name"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                ?: return@mapNotNull null
+            val kind = assetKind(name) ?: return@mapNotNull null
+            val url = asset["browser_download_url"]?.jsonPrimitive?.contentOrNull.orEmpty()
+            if (!url.startsWith("https://")) return@mapNotNull null
+            val size = asset["size"]?.jsonPrimitive?.contentOrNull?.toLongOrNull() ?: 0L
+            if (size <= 0L) return@mapNotNull null
+            val digest = asset["digest"]?.jsonPrimitive?.contentOrNull
+                ?.removePrefix("sha256:")
+                ?.lowercase()
+                ?.takeIf { value -> value.length == 64 && value.all { it in '0'..'9' || it in 'a'..'f' } }
+            ReleaseAsset(name, url, size, digest, kind)
+        }
+    }
+
+    /** Тип пакета по имени файла; null — не пакет обновления (например, SHA256SUMS.txt). */
+    private fun assetKind(name: String): AssetKind? = when {
+        name.endsWith(".msi", ignoreCase = true) -> AssetKind.MSI
+        name.endsWith(".tar.gz", ignoreCase = true) -> AssetKind.LINUX_TAR_GZ
+        name.endsWith(".deb", ignoreCase = true) -> AssetKind.LINUX_DEB
+        name.endsWith(".zip", ignoreCase = true) -> AssetKind.WINDOWS_ZIP
+        else -> null
     }
 
     /**

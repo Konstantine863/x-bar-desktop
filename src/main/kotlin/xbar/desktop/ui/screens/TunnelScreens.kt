@@ -62,6 +62,7 @@ import xbar.desktop.data.Settings
 import xbar.desktop.model.AppModel
 import xbar.desktop.model.Managed
 import xbar.desktop.model.SettingsMerge
+import xbar.desktop.platform.Platforms
 import xbar.desktop.ui.Strings
 import xbar.desktop.ui.components.StarfieldBackground
 import xbar.desktop.ui.theme.settingsTheme
@@ -500,6 +501,27 @@ fun MuxScreen(model: AppModel, onBack: () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AppProxyScreen(model: AppModel, onBack: () -> Unit) {
+    // Маршрутизация по процессу есть только в Windows: на Linux список приложений
+    // не читаем (InstalledApps — PowerShell) и режимы не показываем.
+    if (!Platforms.current.perAppProxySupported) {
+        ScreenScaffold(settings = model.settings, title = "Прокси для приложений", onBack = onBack) { padding ->
+            Column(
+                Modifier.fillMaxSize().padding(padding).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                TunnelCard {
+                    Text(
+                        text = "Прокси для приложений пока поддерживается только в Windows. " +
+                            "В Linux приложения направляются в туннель целиком.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        return
+    }
+
     var mode by remember { mutableStateOf(model.settings.perAppMode) }
     var query by remember { mutableStateOf("") }
     var apps by remember { mutableStateOf<List<InstalledApps.App>>(emptyList()) }

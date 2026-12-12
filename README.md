@@ -1,16 +1,17 @@
 # X-BAR Desktop
 
 ![Windows 10/11](https://img.shields.io/badge/Windows-10%2F11-0078D6?logo=windows&logoColor=white)
+![Linux x86_64](https://img.shields.io/badge/Linux-x86__64-FCC624?logo=linux&logoColor=black)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Compose%20Desktop-Material%203-4285F4)
-![Version](https://img.shields.io/badge/version-1.0.4-A78BFA)
+![Version](https://img.shields.io/badge/version-1.1.0-A78BFA)
 [![CI](https://github.com/Konstantine863/x-bar-desktop/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Konstantine863/x-bar-desktop/actions/workflows/ci.yml)
 
-Windows-клиент доступа к сети через Xray: одна подписка, один провайдер, интерфейс на Compose Desktop.
-Порт Android-клиента [X-BAR](https://github.com/Konstantine863/x-bar) на нативный стек Windows.
-Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), релизы — [v1.0.4](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.4).
+Клиент доступа к сети через Xray для Windows и Linux: одна подписка, один провайдер, общий интерфейс на Compose Desktop.
+Порт Android-клиента [X-BAR](https://github.com/Konstantine863/x-bar) на нативный десктопный стек.
+Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), релизы — [v1.1.0](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.1.0).
 
-Состояние: туннель через `xray.exe` (прокси и TUN), подписки, пинг и трафик, трей, автообновление с установкой, Hysteria2 и фрагментация TLS, «Прокси для приложений» правилами ядра по процессам, помощник с локальной моделью (скачивается по требованию и в сборку не входит).
+Состояние: туннель через ядро Xray (Windows — `xray.exe`, Linux — `xray`), режимы «Прокси» и «TUN», подписки, пинг и трафик, трей, автозапуск, системный прокси, обновления из приложения, Hysteria2 и фрагментация TLS, «Прокси для приложений» на Windows и помощник с локальной моделью (скачивается по требованию и в сборку не входит).
 Рамка проекта и принципы — [.specify/memory/constitution.md](.specify/memory/constitution.md), спеки — в `specs/`.
 
 ## Скриншоты
@@ -24,15 +25,30 @@ Windows-клиент доступа к сети через Xray: одна под
 ## Преимущества
 
 - **Полный контроль над подпиской, а не просто «вставить ссылку».** Понимаются ключи `app-management`: сворачивание провайдеров, сортировка, автоподключение, пинг при открытии, интервал обновления, mux, скрытие настроек и URL, per-app список. Ручной выбор пользователя имеет приоритет над подпиской и запоминается отдельными флагами (`*_explicit`), поэтому обновление подписки не перетирает настройки.
-- **Два режима работы сети.** «Прокси» — системный прокси без прав администратора. «TUN» — весь трафик через виртуальный адаптер (`wintun.dll`) с явным запросом повышения прав; без согласия приложение остаётся на прокси.
-- **Прокси для приложений на уровне ядра.** Правила `process` в конфиге Xray: выбранные программы идут через VPN, остальные — напрямую (или наоборот). Смена списка перезапускает ядро, не требуя ручного переподключения.
+- **Два режима работы сети.** «Прокси» — локальный SOCKS/HTTP без прав администратора. «TUN» — весь трафик через виртуальный интерфейс; на Windows это `wintun.dll` и подтверждение UAC, на Linux — capabilities ядра и подтверждение polkit. Без согласия пользователя приложение остаётся на прокси.
+- **Один код — две платформы, один релиз.** Общий Kotlin/Compose UI, общий профиль и одна версия; тег `vX.Y.Z` публикует MSI, Windows-zip, Linux deb и Linux tar.gz с общим `SHA256SUMS.txt`.
+- **Прокси для приложений на уровне ядра (Windows).** Правила `process` в конфиге Xray: выбранные программы идут через VPN, остальные — напрямую (или наоборот). Смена списка перезапускает ядро, не требуя ручного переподключения. В Linux-версии 1.1.0 управление приложениями недоступно — секция скрыта с пояснением.
 - **Локальный помощник без облака.** Диагностика по журналу и настройкам работает без модели. При желании скачиваются GGUF-модели 0,5/1,5/3 млрд параметров и `llama-server` — по требованию, в сборку не входят; запросы не уходят на сторонние API.
 - **Нативный интерфейс, а не веб-обёртка.** Kotlin + Compose Desktop: темы, акцент, размеры шрифта и окна, фиксация поверх окон, анимация переходов, флаги стран, трей, автозапуск. Анимации привязаны ко времени, поэтому на 120–200 Гц остаются плавными.
-- **Совместимость с Xray.** VLESS, VMess, Trojan, Shadowsocks, SOCKS, Hysteria2; TLS и REALITY, gRPC/WebSocket, фрагментация TLS-рукопожатия и остальные схемы `xray.exe` 26.11.9. Ядро обновляется отдельно от интерфейса.
-- **Обновления ставятся из приложения.** Раз в 6 часов (и по кнопке) проверяется последний релиз GitHub; MSI скачивается с проверкой SHA-256 и запускается установщик с подтверждением UAC; после перезапуска приложение показывает результат установки и проверяет версию. Устаревший установщик удаляется. Портативная сборка открывает установщик отдельным окном.
-- **Предсказуемость и приватность.** 116 модульных тестов, спецификация и конституция проекта, воспроизводимые MSI и portable-сборки, профиль локально в `%APPDATA%` с резервными копиями и валидацией настроек. Собственной телеметрии нет: сеть нужна для подписки, проверки обновлений и загрузки модели.
+- **Совместимость с Xray.** VLESS, VMess, Trojan, Shadowsocks, SOCKS, Hysteria2; TLS и REALITY, gRPC/WebSocket, фрагментация TLS-рукопожатия и остальные схемы Xray 26.11.9. Ядро обновляется отдельно от интерфейса.
+- **Обновления ставятся из приложения.** Раз в 6 часов (и по кнопке) проверяется последний релиз GitHub; пакет скачивается с проверкой SHA-256 и устанавливается только после действия пользователя: MSI с подтверждением UAC на Windows, deb через `pkexec dpkg -i` или замена портативной копии на Linux. После перезапуска приложение показывает результат установки и проверяет версию.
+- **Предсказуемость и приватность.** Модульные тесты, спецификация и конституция проекта, воспроизводимые MSI, Windows-zip, deb и tar.gz. Профиль локально — `%APPDATA%\X-BAR` или `~/.config/X-BAR` — с резервными копиями и валидацией настроек. Собственной телеметрии нет: сеть нужна для подписки, проверки обновлений и загрузки модели.
 
-**Ограничения:** MSI не подписан (SmartScreen предупредит), TUN требует администратора, установка обновления требует подтверждения UAC, модель помощника скачивается отдельно (~0,4–2 ГБ), AmneziaWG на десктопе не поддерживается (нужен отдельный движок).
+**Ограничения:** MSI не подписан (SmartScreen предупредит), модель помощника скачивается отдельно (~0,4–2 ГБ), AmneziaWG на десктопе не поддерживается (нужен отдельный движок). TUN требует повышения прав (UAC на Windows, capabilities на Linux); в Linux TUN работает только для deb-установки, портативная копия в домашнем каталоге его не предлагает. «Прокси для приложений» в Linux-версии 1.1.0 недоступен. Трей на Wayland — best-effort: без трея окно продолжает работать.
+
+## Платформы
+
+| | Windows 10/11 x64 | Linux x86_64 |
+| --- | --- | --- |
+| Установка | MSI или портативный zip | deb (Ubuntu/Debian) или портативный tar.gz |
+| Лаунчер | `X-BAR.exe` | `x-bar` (deb: `/opt/x-bar/bin/x-bar`) |
+| Ядро | `core/xray.exe` + `core/wintun.dll` | `core/xray`; wintun не используется |
+| TUN | UAC, адаптер через `wintun.dll` | `cap_net_admin,cap_net_raw` на `core/xray` (postinst или `pkexec`) |
+| Системный прокси | WinINet/реестр | GNOME/KDE через `gsettings`/`kwriteconfig`; иначе предупреждение |
+| Автозапуск | реестр Windows | `~/.config/autostart/x-bar.desktop` |
+| Профиль и журналы | `%APPDATA%\X-BAR` | `~/.config/X-BAR` (или `$XDG_CONFIG_HOME/X-BAR`) |
+| Обновление | MSI с подтверждением UAC | deb через `pkexec dpkg -i`; tar.gz — замена портативной копии |
+| Прокси для приложений | да | нет в 1.1.0 |
 
 ## Стек
 
@@ -42,8 +58,8 @@ Windows-клиент доступа к сети через Xray: одна под
 | UI | Compose Multiplatform Desktop 1.7.3 (Material 3) |
 | JDK | 21 (Gradle toolchain) |
 | Сборка | Gradle wrapper 9.6.0 |
-| Артефакт | MSI + портативный архив, `packageName = "X-BAR"`, версия 1.0.4 |
-| Ядро | `core/xray.exe` (отдельный процесс), `core/wintun.dll` для TUN |
+| Артефакты | MSI + Windows zip; Linux deb + tar.gz; `packageName` — `X-BAR` для Windows и `x-bar` для Linux; версия 1.1.0 |
+| Ядро | Xray 26.11.9: `core/xray.exe` + `core/wintun.dll` (Windows), `core/linux/xray` x86_64 (Linux) |
 
 ## Структура
 
@@ -52,43 +68,119 @@ src/main/kotlin/xbar/desktop/
   Main.kt        точка входа: окно, трей, выход/закрытие
   model/         AppModel: состояние сеанса, настройки, узлы, пинг
   core/          xray: конфиг (XrayConfig), процесс (XrayCore), статистика, помощник и модель
-  data/          пути, профиль и настройки (%APPDATA%\X-BAR\profile.json), бэкап, журнал
-  ui/screens/    Compose-экраны и диалоги
-  win/           Windows: права администратора, системный прокси, автозапуск, каталог приложений
+  data/          пути, профиль и настройки, бэкап, журнал
+  platform/      выбор платформы и Linux-реализации: пути XDG, TUN capabilities, GNOME/KDE, автозапуск
+  win/           Windows: права администратора, системный прокси, автозапуск
+  ui/            Compose-экраны, строки, тема
   sub/           подписка: HTTP, base64, разбор VLESS → узлы
-src/main/resources/   иконки, шрифты
-core/                 xray.exe, wintun.dll, geoip.dat, geosite.dat, скрипты запуска
-src/test/kotlin/      JUnit 5: подписка, конфиг, правила помощника, per-app, модель, настройки
+src/main/resources/   icon.ico (Windows), icon.png (Linux), шрифты
+core/
+  common/        geoip.dat, geosite.dat, LICENSE
+  windows/       xray.exe, wintun.dll, LICENSE-Wintun, xray_no_window.*
+  linux/         xray (x86_64) + LICENSE
+src/test/kotlin/      JUnit 5: подписка, конфиг, правила помощника, per-app, платформенный слой, настройки
 specs/                артефакты спек-кита: spec.md, plan.md, tasks.md
 .specify/             конституция, шаблоны и скрипты spec-kit
 ```
 
-Правило раскладки: `Main.kt` — единственный файл в корне пакета, остальная логика живёт в подпакетах по назначению. Пустых файлов «на будущее» нет: пакет наполняется вместе с первой фичей.
+Правило раскладки: `Main.kt` — единственный файл в корне пакета, остальная логика живёт в подпакетах по назначению. Платформенные различия изолированы в `platform/` и `win/`: UI и модель не содержат ветвлений по имени ОС.
 
 ## Сборка
 
+Windows:
+
 ```powershell
-.\gradlew.bat run                 # запуск окна из исходников
-.\gradlew.bat createDistributable # портативная сборка: build/compose/binaries/main/app/X-BAR
-.\gradlew.bat packageMsi          # MSI: build/compose/binaries/main/msi/X-BAR-1.0.4.msi
-.\gradlew.bat test                # 116 тестов JUnit 5
+.\gradlew.bat run                  # запуск окна из исходников
+.\gradlew.bat createDistributable  # портативная сборка: build/compose/binaries/main/app/X-BAR
+.\gradlew.bat packageMsi           # MSI: build/compose/binaries/main/msi/X-BAR-1.1.0.msi
+.\gradlew.bat portableZip          # zip: dist/X-BAR-1.1.0-win-x64-portable.zip
+.\gradlew.bat test                 # модульные тесты (JUnit 5)
+```
+
+Linux (Ubuntu 22.04/24.04, JDK 21 с `jpackage`):
+
+```bash
+./gradlew run                        # запуск окна из исходников
+./gradlew createDistributable        # app image: build/compose/binaries/main/app/x-bar
+./gradlew packageDeb                 # deb: build/compose/binaries/main/deb/x-bar_1.1.0_amd64.deb
+./gradlew linuxPortable              # tar.gz: build/compose/binaries/main/X-BAR-1.1.0-linux-x64-portable.tar.gz
+xvfb-run -a ./gradlew test           # тесты с виртуальным дисплеем
 ```
 
 Особенности окружения:
 
 - В системе может быть только одна JDK (например, JBR 25 из Android Studio), а проекту нужна 21. Поэтому в `settings.gradle.kts` подключён `org.gradle.toolchains.foojay-resolver-convention 1.0.0` — Gradle сам скачает JDK 21. Версия 0.9.0 на Gradle 9.6 падает (`JvmVendorSpec.IBM_SEMERU`).
-- Пакетирование запускать на JDK 21 (`JAVA_HOME` = скачанный Gradle'ом Adoptium): у JBR 25 нет `jpackage`.
-- WiX для MSI ставить не нужно — плагин сам скачивает `wix311-binaries`.
+- Пакетирование запускать на JDK 21 (`JAVA_HOME` = скачанный Gradle'ом Adoptium): у JBR 25 нет `jpackage`. В CI переменная `X_BAR_JDK` выставляется из `JAVA_HOME`.
+- WiX для MSI ставить не нужно — плагин сам скачивает `wix311-binaries`. Для deb на Linux нужны штатные `dpkg-deb` и `tar`.
 - `androidx.*` резолвится из Google Maven (`google()`); `maven.pkg.jetbrains.space` больше не существует.
-- Первый запуск тянет дистрибутив Gradle 9.6.0 и зависимости Compose — нужна сеть.
+- Первый запуск тянет дистрибутив Gradle 9.6.0 и зависимости Compose — нужна сеть. UI-тесты запускаются под `xvfb-run`.
 
 ## CI и релизы
 
-Каждый push в `main` и каждый pull request запускают [`ci.yml`](.github/workflows/ci.yml): Windows, JDK 21 и три обязательных чека — **Build & unit tests** (`gradlew test`), **Distributable smoke** (`createDistributable` и состав образа) и **Release metadata** (тесты контракта CI из [`scripts/ci/Test-CiWorkflow.ps1`](scripts/ci/Test-CiWorkflow.ps1): версия, двуязычные заметки, имена чеков, ветка/тег). Значок CI — в шапке README.
+Каждый push в `main` и каждый pull request запускают [`ci.yml`](.github/workflows/ci.yml) на `windows-latest` и `ubuntu-22.04`. Пять обязательных чеков:
+
+1. **Build & unit tests** — Windows, JDK 21, `gradlew test`; при падении отчёты тестов уходят артефактом.
+2. **Build & unit tests (Linux)** — `ubuntu-22.04`, JDK 21, `xvfb-run -a ./gradlew test`; отчёты тестов — артефактом при падении.
+3. **Distributable smoke** — Windows: `createDistributable`, раскладка образа, наличие `xray.exe`/`wintun.dll` и отсутствие Linux-`xray`.
+4. **Distributable smoke (Linux)** — `createDistributable` + `packageDeb` + `linuxPortable`; состав проверяется через `dpkg-deb -c` и `tar -tzf` (нет `xray.exe`/`wintun.dll`, есть `core/xray`, postinst с `setcap`); `--smoke-test` app image, установленного deb и распакованного tar.gz.
+5. **Release metadata** — [`scripts/ci/Test-CiWorkflow.ps1`](scripts/ci/Test-CiWorkflow.ps1): версия, двуязычные заметки, пять имён чеков, контракт workflow, README.
+
+Все пять имён должны быть обязательными контекстами branch protection для `main`; иначе PR не мержится. Значок CI — в шапке README.
 
 `main` защищён: прямые push запрещены, изменения идут через ветку и pull request, мерж только merge-коммитом. Полные правила — [docs/AGENT-WORKFLOW.md](docs/AGENT-WORKFLOW.md).
 
-Релиз: версия поднимается отдельным коммитом в `build.gradle.kts` и `ui/AppVersion.kt`, двуязычные заметки кладутся в `docs/releases/v<version>.md`, после зелёного PR ставится тег `vX.Y.Z` на merge-коммит. [`release.yml`](.github/workflows/release.yml) проверяет совпадение тега и версии, требует заметки с заголовком `## What's new in <version>`, собирает MSI и портативный архив, считает SHA-256 и публикует GitHub Release с заголовком-версией. MSI не подписывается — SmartScreen и UAC остаются.
+Релиз: версия поднимается отдельным коммитом в `build.gradle.kts` и `ui/AppVersion.kt`, двуязычные заметки кладутся в `docs/releases/v<version>.md`, после зелёного PR ставится тег `vX.Y.Z` на merge-коммит. [`release.yml`](.github/workflows/release.yml) проверяет совпадение тега и версии, собирает пакеты в job'ах Windows и Linux и публикует GitHub Release только после успеха обоих (`publish` с `needs: [windows, linux]`). В релизе ровно четыре пакета и `SHA256SUMS.txt`, пересчитанный из фактических файлов и проверенный через `sha256sum --check`. MSI не подписывается — SmartScreen и UAC остаются.
+
+## Установка на Linux
+
+### deb
+
+```bash
+sudo apt install ./x-bar_1.1.0_amd64.deb
+x-bar
+```
+
+Пакет ставится в `/opt/x-bar`, ярлык — `/usr/share/applications/x-bar.desktop`. Приложение работает от обычного пользователя; пароль спрашивается только на установку пакета.
+
+| Что | Где |
+| --- | --- |
+| Лаунчер | `/opt/x-bar/bin/x-bar` |
+| Ядро Xray | `/opt/x-bar/lib/app/resources/core/xray` |
+| Профиль | `~/.config/X-BAR/profile.json` |
+| Журналы | `~/.config/X-BAR/logs/app.log` |
+| Удаление | `sudo apt remove x-bar` (профиль в `~/.config/X-BAR` остаётся) |
+
+### Портативный tar.gz
+
+```bash
+tar -xzf X-BAR-1.1.0-linux-x64-portable.tar.gz -C "$HOME/Applications"
+"$HOME/Applications/X-BAR/bin/x-bar"
+```
+
+Root не нужен; профиль и журналы — в `~/.config/X-BAR`. Портативная копия не предлагает TUN: её `core/xray` лежит в домашнем каталоге и доступен на запись, поэтому capabilities на нём были бы локальной root-эскалацией.
+
+### Локальные порты
+
+Ядро слушает только loopback — наружу эти порты не открываются.
+
+| Порт | Назначение |
+| --- | --- |
+| 10808 | SOCKS5 — для приложений с ручной настройкой прокси |
+| 10809 | HTTP — на него указывает системный прокси в режиме «Прокси» |
+| 10085 | stats API ядра — только для статистики в интерфейсе |
+
+Порты SOCKS и HTTP меняются в настройках. При включённом системном прокси X-BAR направляет систему на HTTP-порт (10809) и снимает настройку при отключении; порт 10085 служебный и для проксирования не используется.
+
+### TUN и capabilities
+
+TUN на Linux запускает ядро с `cap_net_admin,cap_net_raw`. Если deb postinst смог выдать права:
+
+```bash
+getcap /opt/x-bar/lib/app/resources/core/xray
+# /opt/x-bar/lib/app/resources/core/xray cap_net_admin,cap_net_raw+ep
+```
+
+Если строка пустая, приложение показывает причину и кнопку «Выдать права»; по нажатию выполняет `pkexec setcap cap_net_admin,cap_net_raw+ep <core>/xray` и повторно проверяет права. Отказ polkit оставляет приложение в режиме «Прокси» с точной причиной. GUI никогда не запускается под root. Живой TUN в CI не проверяется: в Actions нет polkit-сессии и прав CAP_NET_ADMIN, поэтому его проверяют вручную на Ubuntu VM. Если окружение не позволяет TUN, приложение остаётся в прокси-режиме и объясняет почему.
 
 ## Готовые дистрибутивы
 
@@ -96,13 +188,19 @@ specs/                артефакты спек-кита: spec.md, plan.md, ta
 
 | Файл | Что внутри |
 | --- | --- |
-| `X-BAR-1.0.4.msi` | установщик, ~115 МБ, ставит в `Program Files\X-BAR` вместе с рантаймом JRE 21 |
-| `X-BAR-1.0.4-win-x64-portable.zip` | портативная сборка, ~113 МБ: распаковать и запустить `X-BAR\X-BAR.exe`, ставить не нужно |
+| `X-BAR-1.1.0.msi` | установщик Windows, ставит в `Program Files\X-BAR` вместе с рантаймом JRE 21 |
+| `X-BAR-1.1.0-win-x64-portable.zip` | портативная Windows-сборка: распаковать и запустить `X-BAR\X-BAR.exe` |
+| `x-bar_1.1.0_amd64.deb` | Linux-установщик в `/opt/x-bar`, ярлык и postinst с capabilities |
+| `X-BAR-1.1.0-linux-x64-portable.tar.gz` | портативная Linux-сборка: распаковать и запустить `X-BAR/bin/x-bar` |
+| `SHA256SUMS.txt` | SHA-256 всех четырёх пакетов, формат `<hash>  <file>` |
+
+Проверка скачанного пакета: `sha256sum -c SHA256SUMS.txt` (Windows — `Get-FileHash`).
 
 ## Релизы
 
 | Версия | Что изменилось |
 | --- | --- |
+| [v1.1.0](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.1.0) | Linux-порт: deb и tar.gz, общий релиз с Windows, TUN через capabilities, GNOME/KDE, автозапуск, обновления deb/tar |
 | [v1.0.4](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.4) | проверочный релиз: проверка обновления с 1.0.1 через страницу релизов; код идентичен 1.0.3 |
 | [v1.0.3](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.3) | исправлено обновление портативной копии: помощник получает папку exe, ставит MSI, копирует файлы обратно и запускает новую версию; устаревший установщик отклоняется |
 | [v1.0.2](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.0.2) | настройки подписки применяются при каждом обновлении; объявление провайдера по центру |
@@ -113,16 +211,17 @@ specs/                артефакты спек-кита: spec.md, plan.md, ta
 
 | Файл | Размер | Лицензия |
 | --- | --- | --- |
-| `core/xray.exe` | 33 МБ | MPL-2.0 (`core/LICENSE`) |
-| `core/geosite.dat` | 7,4 МБ | часть Xray-core |
-| `core/geoip.dat` | 2,8 МБ | часть Xray-core |
-| `core/wintun.dll` | 0,4 МБ | Prebuilt Binaries License (`core/LICENSE-Wintun`) |
+| `core/windows/xray.exe` | 33 МБ | MPL-2.0 (`core/common/LICENSE`) |
+| `core/linux/xray` | ~35 МБ | MPL-2.0 (`core/linux/LICENSE`) |
+| `core/common/geosite.dat` | 7,4 МБ | часть Xray-core |
+| `core/common/geoip.dat` | 2,8 МБ | часть Xray-core |
+| `core/windows/wintun.dll` | 0,4 МБ | Prebuilt Binaries License (`core/windows/LICENSE-Wintun`) |
 
-Ядро поставляется готовыми бинарниками и не модифицируется. Подробности — [NOTICE](NOTICE).
+Ядро поставляется готовыми бинарниками и не модифицируется. Windows-сборка получает `xray.exe` и `wintun.dll`, Linux-сборка — только `xray`; чужой бинарник в пакет не попадает (это проверяют CI и релизный workflow). Подробности — [NOTICE](NOTICE).
 
 ## Прокси для приложений
 
-Отдельного драйвера перехвата нет: в режиме TUN приложение собирает правила маршрутизации Xray с полем `process` (имена процессов Windows без `.exe`). Режим «Вкл» отправляет отмеченные приложения через узел, «Обход» — напрямую, инверсия меняет выбор. Правила действуют только в TUN; в режиме прокси список сохраняется, но не применяется. Изменение списка на подключённом TUN перезапускает ядро.
+Отдельного драйвера перехвата нет: в режиме TUN приложение собирает правила маршрутизации Xray с полем `process` (имена процессов Windows без `.exe`). Режим «Вкл» отправляет отмеченные приложения через узел, «Обход» — напрямую, инверсия меняет выбор. Правила действуют только в TUN; в режиме прокси список сохраняется, но не применяется. Изменение списка на подключённом TUN перезапускает ядро. В Linux-версии 1.1.0 каталог Windows-приложений и `process`-правила не проверены, поэтому секция скрыта с пояснением; остальные правила TUN работают.
 
 ## Ключи подписки (app-management)
 
@@ -134,7 +233,7 @@ specs/                артефакты спек-кита: spec.md, plan.md, ta
 
 ## Локальный помощник
 
-Помощник отвечает по правилам (журнал, состояние туннеля, настройки) и, если скачана модель, — через локальный `llama-server.exe`. Модель и бинарник **не входят** в MSI и архив: они скачиваются на экране «Помощник» по команде, в `%APPDATA%\X-BAR\assistant\{bin,models}`.
+Помощник отвечает по правилам (журнал, состояние туннеля, настройки) и, если скачана модель, — через локальный `llama-server`. Модель и бинарник **не входят** в пакеты: они скачиваются на экране «Помощник» по команде, в `%APPDATA%\X-BAR\assistant\{bin,models}` на Windows и `~/.config/X-BAR/assistant/{bin,models}` на Linux. Бинарник — `llama-server.exe` (Windows) или `llama-server` из `llama-*-bin-ubuntu-x64.tar.gz` (Linux).
 
 | Модель | Файл | Примерно |
 | --- | --- | --- |
@@ -146,28 +245,35 @@ specs/                артефакты спек-кита: spec.md, plan.md, ta
 
 ## Обновления
 
-Проверка идёт при запуске (не чаще раза в 6 часов) и по кнопке «Проверить» в настройках. Последний релиз берётся из GitHub Releases (`repo_url`, по умолчанию `Konstantine863/x-bar-desktop`), MSI скачивается в `%APPDATA%\X-BAR\updates` с проверкой размера и SHA-256, прогресс виден в настройках. «Установить» запускает установщик через помощник PowerShell: он ждёт выхода X-BAR, ставит MSI с запросом UAC, проверяет код возврата и версию установленного `X-BAR.exe`, после чего запускает приложение и показывает результат («обновлён до …» или «не установилось, код …»). Если приложение запущено из портативной папки, установленные файлы копируются обратно в неё, поэтому ярлык продолжает запускать уже новую версию. Скачанный установщик не новее текущей версии удаляется, проверка запускается заново. Подпись MSI отсутствует, поэтому Windows покажет предупреждение SmartScreen и запрос UAC.
+Проверка идёт при запуске (не чаще раза в 6 часов) и по кнопке «Проверить» в настройках. Последний релиз берётся из GitHub Releases (`repo_url`, по умолчанию `Konstantine863/x-bar-desktop`); ассет выбирается по платформе и типу установки, скачивается с проверкой размера и SHA-256, прогресс виден в настройках.
+
+- **Windows:** MSI скачивается в `%APPDATA%\X-BAR\updates`; «Установить» запускает помощник PowerShell, который ждёт выхода X-BAR, ставит MSI с запросом UAC, проверяет код возврата и версию установленного `X-BAR.exe`, после чего запускает приложение и показывает результат. Портативная копия получает установленные файлы обратно.
+- **Linux deb:** пакет скачивается в `~/.config/X-BAR/updates`; «Установить» запускает `pkexec dpkg -i` после выхода приложения, postinst заново выдаёт capabilities, затем новая версия запускается и показывает результат.
+- **Linux tar.gz:** портативная копия распаковывается в staging и заменяется после выхода приложения; `core/xray` сохраняет исполняемый бит, capabilities молча не выдаются.
+
+Результат установки — общий `update-result.txt` (`ok/code/version`): «обновлён до …» или «не установилось, код …». Скачанный пакет не новее текущей версии удаляется. Подпись MSI отсутствует, поэтому Windows покажет предупреждение SmartScreen и запрос UAC.
 
 ## Что перенесено из Android 1.0.12
 
-Android-версия ушла с 1.0.8 на 1.0.12; на десктоп перенесены сетевые и интерфейсные изменения, которые имеют смысл на Windows:
+Android-версия ушла с 1.0.8 на 1.0.12; на десктоп перенесены сетевые и интерфейсные изменения, которые имеют смысл на обеих платформах:
 
 - Hysteria2 (URI `hysteria2://`/`hy2://`, VLESS с `type=hysteria`, панельные JSON-конфиги; TLS/REALITY-поля, `sni`, `insecure`, `obfs=salamander`).
 - Фрагментация TLS из подписки (`fragmentation-enable/length/interval/packets`): валидные параметры панели важнее локальных, в настройках появился диалог с проверкой формата.
 - Блокировки из подписки: `subscriptions-collapse=0` не даёт свернуть провайдера, `subscriptions-pin` блокирует закрепление.
 - Срок хранения журнала (1/3/7/14/30 дней, по умолчанию 7) с чисткой `app.log`/`app.log.1` и сохранением стектрейсов.
-- Автообновление приложения (см. выше) — в Android это `UpdateManager`, на десктопе MSI вместо APK.
+- Автообновление приложения (см. выше) — в Android это `UpdateManager`, на десктопе MSI или deb/tar.gz.
 
 Осознанно не переносится: AmneziaWG (нужен нативный `amneziawg-go`; в десктопной сборке нет отдельного движка), Android-уведомления в фоне, ARM-модели помощника и 8 моделей вместо 3 — на десктопе каталог ограничен Qwen2.5 0,5B/1,5B/3B, которых хватает для диагностики.
 
 ## Флаги стран
 
-Windows не рисует эмодзи-флаги, поэтому бейдж страны рисуется кодом (`ui/components/Flags.kt`) по настоящей раскладке: горизонтальные и вертикальные полосы, скандинавский крест (Финляндия, Швеция, Норвегия), швейцарский крест, кантон США, треугольник Чехии, юнион-джек и полумесяц Турции. Код берётся из эмодзи в названии группы или из слова-кода (RU, PL, …); неизвестная страна — серая плашка.
+Windows не рисует эмодзи-флаги, поэтому бейдж страны рисуется кодом (`ui/components/Flags.kt`) по настоящей раскладке: горизонтальные и вертикальные полосы, скандинавский крест (Финляндия, Швеция, Норвегия), швейцарский крест, кантон США, треугольник Чехии, юнион-джек и полумесяц Турции. Код берётся из эмодзи в названии группы или из слова-кода (RU, PL, …); неизвестная страна — серая плашка. На Linux эмодзи-флаги работают, если в системе есть цветной шрифт эмодзи; иначе используется та же рисованная раскладка.
 
 ## Оформление окна
 
-- Заголовок нативного окна красится в тёмный цвет по теме (DWM, `win/TitleBar.kt`), иначе Windows рисует белый заголовок поверх тёмного интерфейса.
-- Переходы между экранами анимируются: новый экран въезжает сбоку с плавным появлением, назад — в обратную сторону (`AnimatedContent` в `Main.kt`, 240 мс). Настройки анимации не имеют — она включается/выключается вместе с системным «Уменьшить движение» Windows.
+- Заголовок нативного окна на Windows красится в тёмный цвет по теме (DWM, `win/TitleBar.kt`), иначе Windows рисует белый заголовок поверх тёмного интерфейса. На Linux заголовок остаётся системным — JNA/DWM-вызовы не выполняются.
+- Переходы между экранами анимируются: новый экран въезжает сбоку с плавным появлением, назад — в обратную сторону (`AnimatedContent` в `Main.kt`, 240 мс). Настройки анимации не имеют — она включается/выключается вместе с системным «Уменьшить движение» (Windows).
+- Трей: AWT на обеих платформах; на Wayland без поддержки трея иконка не создаётся, окно продолжает работать.
 
 ## Лицензия
 

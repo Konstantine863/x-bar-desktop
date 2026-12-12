@@ -35,4 +35,7 @@ object Strings {
     const val hideUrl = "Запрещено подпиской"
     const val noGroups = "В подписке нет групп"
     const val updatedJustNow = "обновлено только что"
+
+    /** Заголовок о сборке: ОС берём из Platform, чтобы Linux не назывался Windows (T018). */
+    fun appForPlatform(osLabel: String): String = "X-BAR для " + osLabel
 }

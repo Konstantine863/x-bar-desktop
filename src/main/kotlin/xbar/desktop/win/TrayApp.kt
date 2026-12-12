@@ -6,12 +6,20 @@ import java.awt.TrayIcon
 import java.awt.event.MouseAdapter
 import java.awt.event.MouseEvent
 import javax.swing.SwingUtilities
+import xbar.desktop.data.AppLog
 
 /**
  * Значок в системном трее на AWT; меню — своё окно в палитре приложения.
  * Всплывающих уведомлений на десктопе нет: уведомления остаются на телефоне.
  */
 object TrayApp {
+
+    /** Что делать при закрытии окна. */
+    enum class CloseAction { HIDE, EXIT }
+
+    /** Без значка скрытое окно оставило бы процесс без окна и без способа вернуть его — выходим. */
+    fun closeAction(trayAvailable: Boolean): CloseAction =
+        if (trayAvailable) CloseAction.HIDE else CloseAction.EXIT
 
     private var icon: TrayIcon? = null
 
@@ -20,31 +28,45 @@ object TrayApp {
 
     /**
      * @param onMenu запрос меню по правому клику: экранные координаты значка.
-     * @return true, если значок установлен.
+     * @param systemTray тестовый шов: подмена трея, который бросает AWTException.
+     * @return true, если значок установлен; любое исключение AWT — false и без значка.
      */
-    fun install(image: Image, tooltip: String, onOpen: () -> Unit, onMenu: (Int, Int) -> Unit): Boolean {
-        if (!SystemTray.isSupported()) return false
-        val trayIcon = TrayIcon(image, tooltip.take(127))
-        trayIcon.isImageAutoSize = true
-        trayIcon.addMouseListener(object : MouseAdapter() {
-            override fun mousePressed(e: MouseEvent) {
-                if (e.isPopupTrigger || SwingUtilities.isRightMouseButton(e)) return
-                SwingUtilities.invokeLater {
-                    TrayMenuWindow.hide()
-                    onOpen()
+    fun install(
+        image: Image,
+        tooltip: String,
+        onOpen: () -> Unit,
+        onMenu: (Int, Int) -> Unit,
+        systemTray: () -> SystemTray = { SystemTray.getSystemTray() },
+    ): Boolean {
+        if (icon != null) return true
+        if (!runCatching { SystemTray.isSupported() }.getOrDefault(false)) return false
+        return runCatching {
+            val trayIcon = TrayIcon(image, tooltip.take(127))
+            trayIcon.isImageAutoSize = true
+            trayIcon.addMouseListener(object : MouseAdapter() {
+                override fun mousePressed(e: MouseEvent) {
+                    if (e.isPopupTrigger || SwingUtilities.isRightMouseButton(e)) return
+                    SwingUtilities.invokeLater {
+                        TrayMenuWindow.hide()
+                        onOpen()
+                    }
                 }
-            }
 
-            override fun mouseReleased(e: MouseEvent) {
-                if (!e.isPopupTrigger && !SwingUtilities.isRightMouseButton(e)) return
-                val x = e.x
-                val y = e.y
-                SwingUtilities.invokeLater { onMenu(x, y) }
-            }
-        })
-        return runCatching { SystemTray.getSystemTray().add(trayIcon) }
-            .onSuccess { icon = trayIcon }
-            .isSuccess
+                override fun mouseReleased(e: MouseEvent) {
+                    if (!e.isPopupTrigger && !SwingUtilities.isRightMouseButton(e)) return
+                    val x = e.x
+                    val y = e.y
+                    SwingUtilities.invokeLater { onMenu(x, y) }
+                }
+            })
+            systemTray().add(trayIcon)
+            icon = trayIcon
+            true
+        }.getOrElse { e ->
+            icon = null
+            AppLog.w("Tray", "Трей не установлен: " + (e.message ?: e.javaClass.simpleName))
+            false
+        }
     }
 
     fun setTooltip(text: String) {

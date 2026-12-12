@@ -7,6 +7,8 @@ import java.nio.file.Path
 import java.nio.file.StandardOpenOption
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import xbar.desktop.platform.Platform
+import xbar.desktop.platform.Platforms
 
 /**
  * Журнал приложения: %APPDATA%\X-BAR\logs\app.log, формат «yyyy-MM-dd HH:mm:ss.SSS LEVEL/tag: сообщение»,
@@ -26,6 +28,17 @@ object AppLog {
 
     @Volatile
     private var lastPurgeAt: Long = 0L
+
+    /** Строка окружения при старте: ОС, версия, способ установки и путь к ядру (T013). */
+    fun logPlatformInfo(platform: Platform = Platforms.current) {
+        i(
+            "App",
+            "platform=" + platform.osLabel +
+                " os.version=" + System.getProperty("os.version") +
+                " install=" + platform.installKind +
+                " core=" + platform.coreExecutable,
+        )
+    }
 
     fun setRetentionDays(days: Int) {
         retentionDays = days.coerceIn(1, 30)
@@ -112,12 +125,15 @@ object AppLog {
         result = HwidStore.value?.let { hwid -> if (hwid.length > 4) result.replace(hwid, hwid.take(4) + "…") else result } ?: result
         result = UUID_RE.replace(result) { m -> m.value.take(8) + "…" }
         result = SUB_URL_RE.replace(result) { m -> m.groupValues[1] + m.groupValues[3] + "/…" }
+        result = TOKEN_RE.replace(result) { m -> m.groupValues[1] + "=…" }
         return result
     }
 
     private val UUID_RE = Regex("""\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b""")
     /** https://host:port/path → https://host:port/… (ссылка подписки целиком не пишется). */
     private val SUB_URL_RE = Regex("""(https?://)([^\s/"]+)(/[^\s"]*)""")
+    /** token=…, api_key=…, password=… — значение секрета не должно попасть в журнал. */
+    private val TOKEN_RE = Regex("""(?i)\b(token|access_token|api[_-]?key|password|passwd|secret)=([^\s&,;]+)""")
 
     fun tail(bytes: Int): String = try {
         if (!Files.exists(Paths.appLog)) "" else {
