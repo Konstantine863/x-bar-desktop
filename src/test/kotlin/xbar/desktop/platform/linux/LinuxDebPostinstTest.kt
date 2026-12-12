@@ -34,6 +34,14 @@ class LinuxDebPostinstTest {
     }
 
     @Test
+    fun `вызов xdg-desktop-menu удаляется, чтобы установка не падала`() {
+        val existing = "#!/bin/sh\nset -e\ncase \"$1\" in\n  configure)\n    xdg-desktop-menu install /opt/x-bar/lib/x-bar-x-bar.desktop\n    ;;\nesac\nexit 0\n"
+        val script = LinuxDebPostinst.buildPostinst(existing)
+        assertFalse(script.contains("xdg-desktop-menu install"), script)
+        assertTrue(script.contains("exit 0"), script)
+    }
+
+    @Test
     fun `повторная правка не дублирует блок`() {
         val once = LinuxDebPostinst.buildPostinst("")
         assertEquals(once, LinuxDebPostinst.buildPostinst(once))

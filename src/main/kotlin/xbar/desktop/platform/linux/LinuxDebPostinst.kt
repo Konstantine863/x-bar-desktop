@@ -23,6 +23,13 @@ object LinuxDebPostinst {
     /** Возвращает postinst с выдачей capabilities, не трогая уже пропатченный файл. */
     fun buildPostinst(existing: String): String {
         if (existing.contains(MARKER)) return existing
+        // jpackage вызывает xdg-desktop-menu на шаблоне из lib; на минимальных
+        // системах и на CI это падает и валит установку deb. Запись меню уже
+        // лежит в /usr/share/applications, поэтому вызов не нужен.
+        val cleaned = existing.replace(
+            Regex("(?m)^[ \\t]*xdg-desktop-menu install[^\\r\\n]*(?:\\r?\\n)?"),
+            "# X-BAR: menu entry is packaged under /usr/share/applications\n",
+        )
         val snippet = buildString {
             appendLine(MARKER)
             appendLine("for core in /opt/x-bar/lib/app/resources/core/xray /opt/x-bar/lib/app/core/xray; do")
@@ -37,13 +44,13 @@ object LinuxDebPostinst {
             appendLine("    fi")
             appendLine("done")
         }
-        val newlineAt = existing.indexOf('\n')
-        val shebangLine = if (existing.startsWith("#!") && newlineAt >= 0) {
-            existing.substring(0, newlineAt + 1)
+        val newlineAt = cleaned.indexOf('\n')
+        val shebangLine = if (cleaned.startsWith("#!") && newlineAt >= 0) {
+            cleaned.substring(0, newlineAt + 1)
         } else {
             "#!/bin/sh\n"
         }
-        val rest = if (existing.startsWith("#!") && newlineAt >= 0) existing.substring(newlineAt + 1) else existing
+        val rest = if (cleaned.startsWith("#!") && newlineAt >= 0) cleaned.substring(newlineAt + 1) else cleaned
         return shebangLine + snippet + rest
     }
 
