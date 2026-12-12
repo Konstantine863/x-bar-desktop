@@ -47,6 +47,28 @@ object LinuxDebPostinst {
         return shebangLine + snippet + rest
     }
 
+    private fun installDesktopEntry(unpacked: Path) {
+        val desktop = unpacked.resolve("usr/share/applications/x-bar.desktop")
+        Files.createDirectories(desktop.parent)
+        Files.writeString(
+            desktop,
+            "[Desktop Entry]\n" +
+                "Type=Application\n" +
+                "Name=X-BAR\n" +
+                "Comment=VPN client\n" +
+                "Exec=/opt/x-bar/bin/x-bar\n" +
+                "Icon=x-bar\n" +
+                "Terminal=false\n" +
+                "Categories=Network;\n",
+        )
+        val icon = unpacked.resolve("opt/x-bar/lib/x-bar.png")
+        if (Files.isRegularFile(icon)) {
+            val target = unpacked.resolve("usr/share/icons/hicolor/256x256/apps/x-bar.png")
+            Files.createDirectories(target.parent)
+            Files.copy(icon, target, StandardCopyOption.REPLACE_EXISTING)
+        }
+    }
+
     /** Распаковка, postinst и обратная сборка; [run] прячет ProcessBuilder и подменяется в тестах. */
     fun patchDeb(deb: Path, workRoot: Path, run: (List<String>) -> String) {
         val unpacked = workRoot.resolve(deb.fileName.toString().removeSuffix(".deb"))
@@ -59,6 +81,11 @@ object LinuxDebPostinst {
         Files.writeString(postinst, buildPostinst(existing))
         postinst.toFile().setExecutable(true, false)
         postinst.toFile().setReadable(true, false)
+
+        // jpackage 1.7.3 кладёт шаблон .desktop в lib, но не создаёт запись меню
+        // в deb. Добавляем её сами: иначе после установки приложения нет в меню,
+        // хотя launcher /opt/x-bar/bin/x-bar работает.
+        installDesktopEntry(unpacked)
 
         val rebuilt = workRoot.resolve(deb.fileName.toString() + ".new")
         run(repackCommand(unpacked, rebuilt))

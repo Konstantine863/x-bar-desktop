@@ -55,6 +55,7 @@ class LinuxDebPostinstTest {
         Files.writeString(deb, "old")
         val calls = mutableListOf<List<String>>()
         var postinstDuringRepack = ""
+        var menuEntryDuringRepack = ""
 
         LinuxDebPostinst.patchDeb(deb, dir) { command ->
             calls += command
@@ -67,6 +68,7 @@ class LinuxDebPostinstTest {
                 }
                 else -> {
                     postinstDuringRepack = Files.readString(Path.of(command[3]).resolve("DEBIAN/postinst"))
+                    menuEntryDuringRepack = Files.readString(Path.of(command[3]).resolve("usr/share/applications/x-bar.desktop"))
                     Files.writeString(Path.of(command[4]), "rebuilt")
                     ""
                 }
@@ -77,6 +79,7 @@ class LinuxDebPostinstTest {
         assertEquals(listOf("dpkg-deb", "-R"), calls[0].take(2))
         assertTrue(calls[1].contains("--root-owner-group"), calls[1].toString())
         assertTrue(postinstDuringRepack.contains("cap_net_admin,cap_net_raw+ep"))
+        assertTrue(menuEntryDuringRepack.contains("Exec=/opt/x-bar/bin/x-bar"), "в deb должен быть ярлык меню")
         assertEquals("rebuilt", Files.readString(deb))
         assertTrue(Files.list(dir).use { it.toList() }.none { it.fileName.toString().endsWith(".new") })
     }
