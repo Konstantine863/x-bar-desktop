@@ -194,6 +194,7 @@ jobs:
           test -n "$deb" || { echo "::error::packageDeb produced no .deb"; exit 1; }
           echo "DEB=$deb" >> "$GITHUB_ENV"
           dpkg-deb -c "$deb" > deb-contents.txt
+          cat deb-contents.txt
           grep -Eq '/opt/x-bar/bin/x-bar$' deb-contents.txt
           grep -Eq '/opt/x-bar/lib/app/resources/core/xray$' deb-contents.txt
           grep -Eq '/usr/share/applications/x-bar.desktop$' deb-contents.txt
