@@ -30,7 +30,8 @@ object Paths {
     /** Каталог ядра — рядом с исполняемым файлом ядра (coreExecutable). */
     val coreDir: Path get() = Platforms.current.coreExecutable.parent ?: Platforms.current.appRoot
     val xrayExe: Path get() = Platforms.current.coreExecutable
-    val runJson: Path get() = coreDir.resolve("run.json")
+    /** Конфиг ядра — в пользовательском каталоге: каталог приложения (deb: /opt/x-bar/...) root-owned. */
+    val runJson: Path get() = dataDir.resolve("run.json")
 
     /** Помощник: скачанные модель и llama.cpp лежат вне сборки (контракт assistant-model.md). */
     val assistantDir: Path get() = dataDir.resolve("assistant")

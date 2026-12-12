@@ -72,7 +72,27 @@ tar -xzf X-BAR-1.1.0-linux-x64-portable.tar.gz -C "$HOME/Applications"
 TUN для portable в `$HOME` не предлагается: `core/xray` user-writable, это дало бы
 локальную root-эскалацию через capabilities.
 
-## 4. Прокси-режим (US1)
+## 4. Консольный режим (CLI)
+
+`add` и `connect` работают только при закрытом GUI: выйти из окна и трея, иначе CLI
+выведет ошибку о запущенном экземпляре (InstanceLock). Профиль прежний — `~/.config/X-BAR`.
+
+1. `x-bar cli add <url>` → подписка сохранена в общий профиль.
+2. `x-bar cli list` → провайдеры, группы и серверы со сквозными номерами.
+3. `x-bar cli connect <номер>` — туннель в этом терминале; в другом терминале:
+   ```bash
+   curl --socks5 127.0.0.1:10808 https://ifconfig.me
+   ```
+   Ожидаемо: внешний IP — сервера, а не провайдера.
+4. `Ctrl+C` → туннель остановлен, порты закрыты: `ss -ltnp | grep -E '10808|10809'` пуст.
+5. Системный прокси (GNOME) после `Ctrl+C`:
+   ```bash
+   gsettings get org.gnome.system.proxy mode   # none
+   ```
+6. TUN: с выданными `cap_net_admin,cap_net_raw` на `core/xray` `connect` использует TUN;
+   без capabilities — просит переключиться на режим «Прокси».
+
+## 5. Прокси-режим (US1)
 
 1. «Добавить провайдера» → URL подписки Bar-Com → «Сохранить».
 2. Выбрать узел → «Подключиться» (режим «Прокси»).
@@ -88,7 +108,7 @@ TUN для portable в `$HOME` не предлагается: `core/xray` user-w
 `systemProxy=true` и `httpInbound=false` порт 10809 **не** открывается — это дефект,
 который закрывает `ensureHttpInbound` (см. tasks).
 
-## 5. TUN (US2)
+## 6. TUN (US2)
 
 1. Настройки → «Настройки туннеля» → включить TUN. Должен появиться диалог с
    объяснением `cap_net_admin,cap_net_raw` и кнопкой «Выдать права».
@@ -103,7 +123,7 @@ TUN для portable в `$HOME` не предлагается: `core/xray` user-w
 
 Если `/dev/net/tun` нет: TUN `Unsupported`, прокси работает.
 
-## 6. Системный прокси (US3)
+## 7. Системный прокси (US3)
 
 GNOME:
 ```bash
@@ -121,7 +141,7 @@ kreadconfig6 --file kioslaverc --group 'Proxy Settings' --key ProxyType
 
 Если CLI нет: UI показывает предупреждение, локальный прокси продолжает работать.
 
-## 7. Автозапуск (US3)
+## 8. Автозапуск (US3)
 
 ```bash
 cat ~/.config/autostart/x-bar.desktop
@@ -129,7 +149,7 @@ cat ~/.config/autostart/x-bar.desktop
 Ожидаемо: `Exec="/opt/x-bar/bin/x-bar" --tray` (путь абсолютный, кавычки), `Hidden=false`,
 `X-GNOME-Autostart-enabled=true`. После повторного входа — окно/трей.
 
-## 8. Обновление (US4)
+## 9. Обновление (US4)
 
 1. Собрать версию N+1, опубликовать тег `vN+1` (см. release contract).
 2. На версии N: «О приложении» → «Проверить обновления» → «Обновить».
@@ -143,14 +163,14 @@ cat ~/.config/autostart/x-bar.desktop
 grep -E 'chooseUpdateAsset|LINUX_DEB|LINUX_TAR_GZ' ~/.config/X-BAR/logs/app.log
 ```
 
-## 9. Помощник (US5)
+## 10. Помощник (US5)
 
 1. Настройки → «Помощник» → «Скачать (…)».
 2. Ожидаемо: скачан `llama-*-bin-ubuntu-x64.tar.gz`, распакован `llama-server`,
    `chmod +x`, сервер слушает локальный порт, ответ отображается.
 3. Удалить бинарник из архива (тест) → «В архиве нет llama-server», без падения.
 
-## 10. Регрессия Windows
+## 11. Регрессия Windows
 
 ```powershell
 .\gradlew.bat -g C:\gradle-home test
@@ -159,7 +179,7 @@ grep -E 'chooseUpdateAsset|LINUX_DEB|LINUX_TAR_GZ' ~/.config/X-BAR/logs/app.log
 Плюс вручную: MSI-обновление, UAC, системный прокси, автозапуск, TUN — без изменений.
 `%APPDATA%\X-BAR\profile.json` и `update-result.txt` на месте.
 
-## 11. CI
+## 12. CI
 
 - `ci.yml`: `build` (windows+linux, тесты), `distributable` (сборка + smoke), `metadata`.
 - `release.yml`: `windows` + `linux` → `publish`; в релизе ровно 4 пакета + `SHA256SUMS.txt`.

@@ -36,6 +36,7 @@ import xbar.desktop.ui.trayImage
 import xbar.desktop.win.TrayApp
 import xbar.desktop.win.TrayMenuItem
 import xbar.desktop.win.TrayMenuWindow
+import xbar.desktop.cli.XbarCli
 import xbar.desktop.data.AppLog
 import xbar.desktop.data.HwidStore
 import xbar.desktop.data.InstanceLock
@@ -72,6 +73,10 @@ fun main(args: Array<String>) {
     if (platform.os == OsFamily.LINUX && platform.isElevated()) {
         AppLog.e("App", "X-BAR не запускается от root: TUN-права выдаются через pkexec, GUI — обычный пользователь")
         kotlin.system.exitProcess(1)
+    }
+    // Headless-консоль Linux: без Compose, окна и трея (ветка 003-linux-cli).
+    if (arguments.firstOrNull() == "cli") {
+        kotlin.system.exitProcess(XbarCli().run(arguments.drop(1)))
     }
     application { AppRoot(arguments) }
 }
