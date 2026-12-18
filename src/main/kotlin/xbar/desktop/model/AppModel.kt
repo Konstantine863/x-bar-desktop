@@ -889,7 +889,8 @@ class AppModel(initial: Profile = Profiles.load()) {
                 "Установщик завершён — ожидалась версия " + parsed.version
             }
         } else {
-            "Обновление " + parsed.version + " не установилось (код " + parsed.code + ")"
+            "Обновление " + parsed.version + " не установилось (код " + parsed.code + ")" +
+                if (parsed.message.isNotBlank()) ": " + parsed.message else ""
         }
         AppLog.i("Update", message)
         toast = message

@@ -4,7 +4,7 @@ package xbar.desktop.core
  * Помощник установки MSI. Живёт отдельным файлом, потому что приложение выходит
  * до установки, а PowerShell должен пережить этот выход и сообщить результат.
  */
-internal data class InstallResult(val ok: Boolean, val code: Int, val version: String)
+internal data class InstallResult(val ok: Boolean, val code: Int, val version: String, val message: String = "")
 
 /** Версия из имени установщика: X-BAR-1.0.3.msi → 1.0.3. */
 internal fun installerVersion(name: String): String? =
@@ -38,7 +38,7 @@ internal fun parseInstallResult(text: String): InstallResult? {
     val reported = values["ok"]?.equals("true", ignoreCase = true) == true
     val ok = reported && (code == 0 || code == 3010)
     val version = values["version"].orEmpty()
-    return InstallResult(ok, code, version)
+    return InstallResult(ok, code, version, values["message"].orEmpty())
 }
 
 /**

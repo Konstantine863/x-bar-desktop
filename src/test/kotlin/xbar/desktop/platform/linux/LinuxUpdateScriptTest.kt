@@ -23,6 +23,9 @@ class LinuxUpdateScriptTest {
         assertTrue(script.contains("kill -0"))
         assertTrue(script.contains("sleep 0.5"))
         assertTrue(script.contains("nohup"))
+        assertTrue(script.contains("command -v pkexec"), "без pkexec помощник сообщает об ошибке")
+        assertTrue(script.contains("write_result 127 false"))
+        assertTrue(script.contains("pkexec libcap2-bin"))
     }
 
     @Test
@@ -98,5 +101,24 @@ class LinuxUpdateScriptTest {
         // Версия попадает в имя staging-каталога — слэши и выход из каталога запрещены.
         assertFalse(installer.install(deb, "../../tmp", null).launched)
         assertFalse(installer.install(tmp.resolve("missing.deb"), "1.1.0", null).launched)
+    }
+
+    @Test
+    fun debUpdateWithoutPkexecExplainsHowToInstall() {
+        val tmp = Files.createTempDirectory("xbar-linux-update")
+        val paths = LinuxPaths(env = mapOf("HOME" to tmp.toString()), cwd = tmp)
+        val installer = LinuxUpdateInstaller(paths, FakeCommandRunner(), pkexecMissing = { true })
+        val deb = Files.writeString(tmp.resolve("x-bar_1.1.1_amd64.deb"), "x")
+        val result = installer.install(deb, "1.1.1", null)
+        assertFalse(result.launched)
+        assertTrue(result.message.orEmpty().contains("pkexec"), result.message.orEmpty())
+        assertTrue(result.message.orEmpty().contains("libcap2-bin"), result.message.orEmpty())
+        assertFalse(Files.exists(paths.dataDir.resolve("updates/install-update.sh")))
+        assertFalse(Files.exists(paths.dataDir.resolve("updates/update-result.txt")), "результат не пишется в обход помощника")
+
+        // tar.gz не требует pkexec: guard его не блокирует.
+        val tar = Files.writeString(tmp.resolve("X-BAR-1.1.1-linux-x64.tar.gz"), "x")
+        val tarResult = installer.install(tar, "1.1.1", null)
+        assertFalse(tarResult.message.orEmpty().contains("pkexec"), tarResult.message.orEmpty())
     }
 }

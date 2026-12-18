@@ -149,4 +149,19 @@ class LinuxTunAccessTest {
         access(root(), runner).restart(null)
         assertTrue(runner.calls.isEmpty())
     }
+
+    @Test
+    fun `нет pkexec или setcap - Unsupported до getcap`() {
+        val runner = FakeCommandRunner(getcap("cap_net_admin,cap_net_raw=ep"))
+        val access = LinuxTunAccess(
+            paths(root()),
+            runner,
+            LinuxTunFileProbe { LinuxTunFileFacts.safe() },
+            LinuxPrivilegeCheck { "нет pkexec: установите " + LinuxPrivilegeTools.INSTALL_HINT },
+        )
+        val status = access.status()
+        val reason = assertIs<TunAccess.Unsupported>(status).reason
+        assertTrue(reason.contains("pkexec"), reason)
+        assertTrue(runner.calls.isEmpty(), "без инструментов прав getcap не запускается")
+    }
 }

@@ -49,13 +49,17 @@ class LinuxPlatform(
         if (deb) InstallKind.LINUX_DEB else InstallKind.PORTABLE
     }
 
-    private val tun = LinuxTunAccess(paths, runner)
+    private val tun = LinuxTunAccess(
+        paths,
+        runner,
+        privilegeCheck = LinuxPrivilegeCheck { LinuxPrivilegeTools.missingReason() },
+    )
     private val proxy = LinuxSystemProxy(paths, runner)
     private val autostart = LinuxAutostart(paths)
     private val hwidStore = LinuxHwid()
     private val releaseAssets = LinuxReleaseAssets()
     private val assistant = LinuxAssistantRuntime()
-    private val updateInstaller = LinuxUpdateInstaller(paths, runner)
+    private val updateInstaller = LinuxUpdateInstaller(paths, runner, pkexecMissing = LinuxPrivilegeTools::pkexecMissing)
 
     /**
      * Причина, по которой ядро на этой машине не запустится (FR-030): не та архитектура,

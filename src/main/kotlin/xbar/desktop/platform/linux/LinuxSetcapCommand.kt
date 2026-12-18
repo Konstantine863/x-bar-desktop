@@ -1,5 +1,6 @@
 package xbar.desktop.platform.linux
 
+import java.nio.file.Files
 import java.nio.file.Path
 
 /** Capabilities, минимально нужные xray для TUN (research.md §4). */
@@ -15,3 +16,36 @@ internal fun linuxSetcapCommand(core: Path): List<String> = listOf(
     LINUX_TUN_CAPABILITIES,
     core.toString(),
 )
+
+/**
+ * Инструменты выдачи прав и проверка их наличия (ТЗ п.3). Стандартные пути вместо
+ * `command -v`: Kotlin-код не запускает шелл, а тесты на Windows-хосте не должны
+ * ломаться об отсутствующие в PATH файлы. Шов [LinuxPrivilegeCheck] подменяется
+ * в тестах; [LinuxPrivilegeTools] — реальная проверка путей.
+ */
+internal object LinuxPrivilegeTools {
+    val pkexecPath: Path = Path.of("/usr/bin/pkexec")
+    val setcapPath: Path = Path.of("/usr/sbin/setcap")
+
+    /** На Debian 13 pkexec — отдельный пакет; на старых системах он входит в policykit-1. */
+    const val INSTALL_HINT = "sudo apt-get install pkexec libcap2-bin"
+
+    fun pkexecMissing(): Boolean = !Files.isExecutable(pkexecPath)
+
+    fun setcapMissing(): Boolean = !Files.isExecutable(setcapPath)
+
+    /** Причина, если pkexec или setcap отсутствует; null — оба доступны. */
+    fun missingReason(): String? {
+        val missing = mutableListOf<String>()
+        if (pkexecMissing()) missing += "pkexec"
+        if (setcapMissing()) missing += "setcap"
+        if (missing.isEmpty()) return null
+        return "нет " + missing.joinToString(" и ") + ": установите " + INSTALL_HINT +
+            " (на старых дистрибутивах pkexec входит в policykit-1)"
+    }
+}
+
+/** Шов проверки наличия инструментов прав: [missingReason] null — всё доступно. */
+fun interface LinuxPrivilegeCheck {
+    fun missingReason(): String?
+}
