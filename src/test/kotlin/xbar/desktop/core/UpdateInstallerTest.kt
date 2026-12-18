@@ -34,6 +34,8 @@ class UpdateInstallerTest {
 
         val failed = parseInstallResult("code=1603\nok=false\nversion=1.0.3")
         assertEquals(false, failed?.ok)
+        val explained = parseInstallResult("code=127\nok=false\nversion=1.0.3\nmessage=pkexec не найден")
+        assertEquals("pkexec не найден", explained?.message)
         assertNull(parseInstallResult("мусор"))
     }
 

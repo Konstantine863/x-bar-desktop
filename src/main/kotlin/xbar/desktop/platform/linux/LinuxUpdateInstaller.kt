@@ -18,6 +18,7 @@ import xbar.desktop.platform.UpdateLaunchResult
 class LinuxUpdateInstaller(
     private val paths: LinuxPaths,
     @Suppress("unused") private val runner: CommandRunner = ProcessCommandRunner,
+    private val pkexecMissing: () -> Boolean = { false },
 ) {
     fun install(file: Path, version: String, exePath: Path?): UpdateLaunchResult {
         val name = file.fileName?.toString().orEmpty()
@@ -31,6 +32,13 @@ class LinuxUpdateInstaller(
         }
         if (!version.matches(VERSION_PATTERN)) {
             return UpdateLaunchResult(false, "Некорректная версия обновления: " + version)
+        }
+        // pkexec нужен только для pkexec dpkg -i; tar.gz распаковывается без него.
+        if (kind == AssetKind.LINUX_DEB && pkexecMissing()) {
+            val message = "pkexec не найден: автообновление deb невозможно. Установите " +
+                LinuxPrivilegeTools.INSTALL_HINT + " (на старых системах — policykit-1)"
+            AppLog.e(TAG, message)
+            return UpdateLaunchResult(false, message)
         }
         val updates = paths.dataDir.resolve("updates")
         val helperPath = updates.resolve("install-update.sh")
@@ -143,6 +151,13 @@ internal fun buildLinuxDebUpdateScript(): String = buildString {
     appendLine("}")
     appendLine("fail() { log_line \"FAIL: \$*\"; write_result \"\${1:-1}\" false; exit 1; }")
     appendLine("trap 'fail 1' HUP INT TERM")
+    // pkexec нужен для pkexec dpkg -i: если его нет, пишем результат и выходим (ТЗ п.4).
+    appendLine("if ! command -v pkexec >/dev/null 2>&1; then")
+    appendLine("  log_line \"FAIL: pkexec не найден: установите pkexec libcap2-bin\"")
+    appendLine("  write_result 127 false")
+    appendLine("  printf 'message=%s\\n' \"pkexec не найден: установите pkexec libcap2-bin\" >>\"\$result\"")
+    appendLine("  exit 1")
+    appendLine("fi")
     appendLine("i=0")
     appendLine("while kill -0 \"\$pid\" 2>/dev/null; do")
     appendLine("  i=\$((i + 1))")

@@ -4,6 +4,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.attribute.PosixFilePermission
 import xbar.desktop.data.AppLog
+import xbar.desktop.platform.CommandResult
 import xbar.desktop.platform.CommandRunner
 import xbar.desktop.platform.ProcessCommandRunner
 import xbar.desktop.platform.TunAccess
@@ -68,6 +69,7 @@ class LinuxTunAccess(
     private val paths: LinuxPaths,
     private val runner: CommandRunner = ProcessCommandRunner,
     private val probe: LinuxTunFileProbe = SystemLinuxTunFileProbe,
+    private val privilegeCheck: LinuxPrivilegeCheck = LinuxPrivilegeCheck { null },
 ) {
     fun status(): TunAccess {
         val core = paths.coreExecutable
@@ -75,8 +77,16 @@ class LinuxTunAccess(
         if (!facts.tunPresent) return TunAccess.Unsupported("нет /dev/net/tun")
         if (!facts.coreSafe) return TunAccess.Unsupported(unsafeReason(core, facts))
 
+        // Инструменты выдачи прав должны существовать заранее: иначе кнопка
+        // «Выдать права» бессмысленна, а пользователь не поймёт причину (ТЗ п.3).
+        privilegeCheck.missingReason()?.let { reason ->
+            AppLog.w(TAG, "Инструменты прав недоступны: " + reason)
+            return TunAccess.Unsupported(reason)
+        }
+
         val getcap = runner.run(listOf("getcap", core.toString()))
         if (getcap.code != 0) {
+            AppLog.w(TAG, "getcap завершился с кодом " + getcap.code + ": " + getcap.stderr)
             val reason = if (getcap.code == 127) {
                 "getcap не найден"
             } else {
@@ -105,7 +115,7 @@ class LinuxTunAccess(
         return when (result.code) {
             0 -> afterSetcap(core)
             126 -> {
-                AppLog.w(TAG, "pkexec отклонён: 126")
+                AppLog.w(TAG, "pkexec отклонён: 126" + stderrSuffix(result))
                 TunRequestResult(
                     TunRequestResult.Outcome.DENIED,
                     "Запрос прав отклонён: polkit недоступен или отменён (код 126). Остаёмся в режиме прокси",
@@ -113,10 +123,11 @@ class LinuxTunAccess(
                 )
             }
             127 -> {
-                AppLog.w(TAG, "pkexec или setcap не найден: 127")
+                AppLog.w(TAG, "pkexec или setcap не найден: 127" + stderrSuffix(result))
                 TunRequestResult(
                     TunRequestResult.Outcome.DENIED,
-                    "pkexec или /usr/sbin/setcap не найден (код 127): установите polkit и libcap2-bin. " +
+                    "pkexec или /usr/sbin/setcap не найден (код 127): установите " +
+                        LinuxPrivilegeTools.INSTALL_HINT + ". " +
                         "Команда: " + command.joinToString(" "),
                     exitCode = 127,
                 )
@@ -168,6 +179,9 @@ class LinuxTunAccess(
 
     private fun hasBothCapabilities(getcapOutput: String): Boolean =
         getcapOutput.contains("cap_net_admin") && getcapOutput.contains("cap_net_raw")
+
+    private fun stderrSuffix(result: CommandResult): String =
+        if (result.stderr.isNotBlank()) ": " + result.stderr.trim() else ""
 
     private companion object {
         const val TAG = "TunLinux"

@@ -3,6 +3,7 @@ package xbar.desktop.platform.linux
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
 
 /**
  * T039: правка DEBIAN/postinst в готовом deb, которую выполняет Gradle-задача
@@ -11,6 +12,12 @@ import java.nio.file.StandardCopyOption
  */
 object LinuxDebPostinst {
     private const val MARKER = "# X-BAR: TUN capabilities"
+    private val CORE_PATHS = listOf(
+        "opt/x-bar/lib/app/resources/core/xray",
+        "opt/x-bar/lib/app/core/xray",
+    )
+    private const val DEPENDS_PKEXEC = "pkexec | policykit-1"
+    private const val DEPENDS_SETCAP = "libcap2-bin"
 
     /**
      * data.tar должен принадлежать root:root, иначе после установки core/xray
@@ -34,6 +41,7 @@ object LinuxDebPostinst {
             appendLine(MARKER)
             appendLine("for core in /opt/x-bar/lib/app/resources/core/xray /opt/x-bar/lib/app/core/xray; do")
             appendLine("    if [ -f \"\$core\" ]; then")
+            appendLine("        chmod 0755 \"\$core\" || true")
             appendLine("        if [ -x /usr/sbin/setcap ]; then")
             appendLine("            /usr/sbin/setcap cap_net_admin,cap_net_raw+ep \"\$core\" || true")
             appendLine("        elif command -v setcap >/dev/null 2>&1; then")
@@ -52,6 +60,55 @@ object LinuxDebPostinst {
         }
         val rest = if (cleaned.startsWith("#!") && newlineAt >= 0) cleaned.substring(newlineAt + 1) else cleaned
         return shebangLine + snippet + rest
+    }
+
+    /**
+     * На Debian 13 pkexec — отдельный пакет (policykit-1 отсутствует), setcap даёт
+     * libcap2-bin. Compose DSL 1.7.3 не умеет packageDeps, поэтому дописываем Depends
+     * в control при перепаковке; существующие зависимости сохраняются.
+     */
+    fun buildControl(existing: String): String {
+        val lines = existing.split("\n").toMutableList()
+        val index = lines.indexOfFirst { it.startsWith("Depends:") }
+        if (index >= 0) {
+            val tokens = lines[index].removePrefix("Depends:").split(',')
+                .map { it.trim() }.filter { it.isNotEmpty() }
+            val missing = listOf(DEPENDS_PKEXEC, DEPENDS_SETCAP).filter { needed -> !hasDependency(tokens, needed) }
+            if (missing.isEmpty()) return existing
+            lines[index] = "Depends: " + (tokens + missing).joinToString(", ")
+        } else {
+            val depends = "Depends: " + DEPENDS_PKEXEC + ", " + DEPENDS_SETCAP
+            val description = lines.indexOfFirst { it.startsWith("Description:") }
+            if (description >= 0) {
+                lines.add(description, depends)
+            } else {
+                val insertAt = if (lines.lastOrNull() == "") lines.size - 1 else lines.size
+                lines.add(insertAt, depends)
+            }
+        }
+        return lines.joinToString("\n")
+    }
+
+    private fun hasDependency(tokens: List<String>, needed: String): Boolean {
+        val existing = tokens.flatMap { it.split('|') }.map { it.trim() }.filter { it.isNotEmpty() }
+        return needed.split('|').map { it.trim() }.any { alternative ->
+            existing.any { token ->
+                token == alternative || token.startsWith("\$alternative ") || token.startsWith("\$alternative(")
+            }
+        }
+    }
+
+    /** jpackage кладёт core/xray с правами 0644 — ядро не запускается. Выставляем 0755 до упаковки. */
+    private fun ensureCoreExecutable(unpacked: Path) {
+        for (relative in CORE_PATHS) {
+            val core = unpacked.resolve(relative)
+            if (!Files.isRegularFile(core)) continue
+            try {
+                Files.setPosixFilePermissions(core, PosixFilePermissions.fromString("rwxr-xr-x"))
+            } catch (_: UnsupportedOperationException) {
+                core.toFile().setExecutable(true, false)
+            }
+        }
     }
 
     private fun installDesktopEntry(unpacked: Path) {
@@ -88,6 +145,12 @@ object LinuxDebPostinst {
         Files.writeString(postinst, buildPostinst(existing))
         postinst.toFile().setExecutable(true, false)
         postinst.toFile().setReadable(true, false)
+
+        val control = unpacked.resolve("DEBIAN/control")
+        if (Files.exists(control)) {
+            Files.writeString(control, buildControl(Files.readString(control)))
+        }
+        ensureCoreExecutable(unpacked)
 
         // jpackage 1.7.3 кладёт шаблон .desktop в lib, но не создаёт запись меню
         // в deb. Добавляем её сами: иначе после установки приложения нет в меню,

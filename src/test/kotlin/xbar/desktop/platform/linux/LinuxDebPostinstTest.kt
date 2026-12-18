@@ -2,6 +2,7 @@ package xbar.desktop.platform.linux
 
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.attribute.PosixFilePermissions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -57,6 +58,31 @@ class LinuxDebPostinstTest {
     }
 
     @Test
+    fun `postinst возвращает права 0755 ядру xray`() {
+        val script = LinuxDebPostinst.buildPostinst("")
+        assertTrue(script.contains("chmod 0755 \"\$core\" || true"), script)
+    }
+
+    @Test
+    fun `control получает зависимости pkexec и libcap2-bin`() {
+        val control = "Package: x-bar\nVersion: 1.1.1\nArchitecture: amd64\nDescription: X-BAR\n"
+        val patched = LinuxDebPostinst.buildControl(control)
+        assertTrue(patched.contains("Depends: pkexec | policykit-1, libcap2-bin"), patched)
+        assertTrue(patched.contains("Architecture: amd64"))
+        assertEquals(patched, LinuxDebPostinst.buildControl(patched), "повторная правка не дублирует Depends")
+    }
+
+    @Test
+    fun `control с существующими Depends дополняется без потери`() {
+        val control = "Package: x-bar\nDepends: libgtk-3-0, libcap2-bin\nDescription: X-BAR\n"
+        val patched = LinuxDebPostinst.buildControl(control)
+        assertTrue(patched.contains("Depends: libgtk-3-0, libcap2-bin, pkexec | policykit-1"), patched)
+        assertEquals(1, patched.lines().count { it.startsWith("Depends:") })
+        val legacy = LinuxDebPostinst.buildControl("Package: x-bar\nDepends: policykit-1\n")
+        assertTrue(legacy.contains("Depends: policykit-1, libcap2-bin"), legacy)
+    }
+
+    @Test
     fun `patchDeb распаковывает, правит postinst и собирает с root-owner-group`() {
         val dir = Files.createTempDirectory("deb-postinst")
         val deb = dir.resolve("x-bar_1.1.0_amd64.deb")
@@ -64,6 +90,10 @@ class LinuxDebPostinstTest {
         val calls = mutableListOf<List<String>>()
         var postinstDuringRepack = ""
         var menuEntryDuringRepack = ""
+        var controlDuringRepack = ""
+        var coreModeDuringRepack = ""
+        val posix = runCatching { PosixFilePermissions.fromString("rw-r--r--") }.isSuccess &&
+            java.nio.file.FileSystems.getDefault().supportedFileAttributeViews().contains("posix")
 
         LinuxDebPostinst.patchDeb(deb, dir) { command ->
             calls += command
@@ -72,11 +102,23 @@ class LinuxDebPostinstTest {
                     val out = Path.of(command[3])
                     Files.createDirectories(out.resolve("DEBIAN"))
                     Files.writeString(out.resolve("data"), "payload")
+                    Files.writeString(out.resolve("DEBIAN/control"), "Package: x-bar\nVersion: 1.1.1\nDescription: X-BAR\n")
+                    val core = out.resolve("opt/x-bar/lib/app/resources/core/xray")
+                    Files.createDirectories(core.parent)
+                    Files.writeString(core, "xray")
+                    if (posix) {
+                        Files.setPosixFilePermissions(core, PosixFilePermissions.fromString("rw-r--r--"))
+                    }
                     ""
                 }
                 else -> {
                     postinstDuringRepack = Files.readString(Path.of(command[3]).resolve("DEBIAN/postinst"))
                     menuEntryDuringRepack = Files.readString(Path.of(command[3]).resolve("usr/share/applications/x-bar.desktop"))
+                    controlDuringRepack = Files.readString(Path.of(command[3]).resolve("DEBIAN/control"))
+                    val core = Path.of(command[3]).resolve("opt/x-bar/lib/app/resources/core/xray")
+                    coreModeDuringRepack = runCatching {
+                        PosixFilePermissions.toString(Files.getPosixFilePermissions(core))
+                    }.getOrDefault("")
                     Files.writeString(Path.of(command[4]), "rebuilt")
                     ""
                 }
@@ -88,6 +130,8 @@ class LinuxDebPostinstTest {
         assertTrue(calls[1].contains("--root-owner-group"), calls[1].toString())
         assertTrue(postinstDuringRepack.contains("cap_net_admin,cap_net_raw+ep"))
         assertTrue(menuEntryDuringRepack.contains("Exec=/opt/x-bar/bin/x-bar"), "в deb должен быть ярлык меню")
+        assertTrue(controlDuringRepack.contains("Depends: pkexec | policykit-1, libcap2-bin"), controlDuringRepack)
+        if (posix) assertEquals("rwxr-xr-x", coreModeDuringRepack, "ядро должно быть исполняемым до упаковки")
         assertEquals("rebuilt", Files.readString(deb))
         assertTrue(Files.list(dir).use { it.toList() }.none { it.fileName.toString().endsWith(".new") })
     }
