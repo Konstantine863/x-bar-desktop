@@ -27,7 +27,8 @@ class LinuxTunAccessTest {
         runner: FakeCommandRunner = FakeCommandRunner(),
         probe: LinuxTunFileProbe = LinuxTunFileProbe { LinuxTunFileFacts.safe() },
         coreExists: Boolean = true,
-    ): LinuxTunAccess = LinuxTunAccess(paths(dir, coreExists), runner, probe)
+        getcapPath: String? = null,
+    ): LinuxTunAccess = LinuxTunAccess(paths(dir, coreExists), runner, probe, getcapPath = getcapPath)
 
     private fun getcap(caps: String): (List<String>) -> CommandResult = { CommandResult(0, caps, "") }
 
@@ -66,12 +67,20 @@ class LinuxTunAccessTest {
     }
 
     @Test
+    fun `getcap запускается по абсолютному пути, а не по PATH`() {
+        val dir = root()
+        val runner = FakeCommandRunner(getcap("/x cap_net_admin,cap_net_raw=ep"))
+        assertEquals(TunAccess.Granted, access(dir, runner, getcapPath = "/usr/sbin/getcap").status())
+        assertEquals(listOf("/usr/sbin/getcap", paths(dir).coreExecutable.toString()), runner.calls.single())
+    }
+
+    @Test
     fun `частичные capabilities - Missing с командой setcap из отдельных аргументов`() {
         val runner = FakeCommandRunner(getcap("/tmp/core/xray cap_net_admin=ep"))
         val dir = root()
         val missing = assertIs<TunAccess.Missing>(access(dir, runner).status())
         val core = paths(dir).coreExecutable
-        assertEquals(listOf("pkexec", "/usr/sbin/setcap", "cap_net_admin,cap_net_raw+ep", core.toString()), missing.command)
+        assertEquals(listOf("/usr/bin/pkexec", "/usr/sbin/setcap", "cap_net_admin,cap_net_raw+ep", core.toString()), missing.command)
         assertTrue(missing.reason.contains("capabilities"), missing.reason)
     }
 
@@ -92,8 +101,8 @@ class LinuxTunAccessTest {
         assertEquals(TunRequestResult.Outcome.GRANTED, result.outcome)
         assertEquals(0, result.exitCode)
         assertEquals(2, runner.calls.count { it.first() == "getcap" })
-        val pkexec = runner.calls.single { it.first() == "pkexec" }
-        assertEquals(listOf("pkexec", "/usr/sbin/setcap", "cap_net_admin,cap_net_raw+ep", paths(dir).coreExecutable.toString()), pkexec)
+        val pkexec = runner.calls.single { it.first() == "/usr/bin/pkexec" }
+        assertEquals(listOf("/usr/bin/pkexec", "/usr/sbin/setcap", "cap_net_admin,cap_net_raw+ep", paths(dir).coreExecutable.toString()), pkexec)
     }
 
     @Test

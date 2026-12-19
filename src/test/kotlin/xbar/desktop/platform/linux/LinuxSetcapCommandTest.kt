@@ -13,7 +13,7 @@ class LinuxSetcapCommandTest {
     fun `setcap вызывается через pkexec с отдельными аргументами`() {
         assertEquals(
             listOf(
-                "pkexec",
+                "/usr/bin/pkexec",
                 "/usr/sbin/setcap",
                 "cap_net_admin,cap_net_raw+ep",
                 core.toString(),
