@@ -11,7 +11,7 @@ internal const val LINUX_TUN_CAPABILITIES = "cap_net_admin,cap_net_raw+ep"
  * Тот же список показывается пользователю в [xbar.desktop.platform.TunAccess.Missing.command].
  */
 internal fun linuxSetcapCommand(core: Path): List<String> = listOf(
-    "pkexec",
+    LinuxPrivilegeTools.PKEXEC_PATH,
     "/usr/sbin/setcap",
     LINUX_TUN_CAPABILITIES,
     core.toString(),
@@ -24,8 +24,15 @@ internal fun linuxSetcapCommand(core: Path): List<String> = listOf(
  * в тестах; [LinuxPrivilegeTools] — реальная проверка путей.
  */
 internal object LinuxPrivilegeTools {
-    val pkexecPath: Path = Path.of("/usr/bin/pkexec")
+    const val PKEXEC_PATH = "/usr/bin/pkexec"
+    val pkexecPath: Path = Path.of(PKEXEC_PATH)
     val setcapPath: Path = Path.of("/usr/sbin/setcap")
+    val getcapCandidates: List<String> = listOf(
+        "/usr/sbin/getcap",
+        "/usr/bin/getcap",
+        "/sbin/getcap",
+        "/bin/getcap",
+    )
 
     /** На Debian 13 pkexec — отдельный пакет; на старых системах он входит в policykit-1. */
     const val INSTALL_HINT = "sudo apt-get install pkexec libcap2-bin"
@@ -34,11 +41,17 @@ internal object LinuxPrivilegeTools {
 
     fun setcapMissing(): Boolean = !Files.isExecutable(setcapPath)
 
-    /** Причина, если pkexec или setcap отсутствует; null — оба доступны. */
+    /** getcap ищется абсолютными путями: GUI-сессии часто не содержат /usr/sbin в PATH. */
+    fun getcapPath(): String? = getcapCandidates.firstOrNull { Files.isExecutable(Path.of(it)) }
+
+    fun getcapMissing(): Boolean = getcapPath() == null
+
+    /** Причина, если pkexec, setcap или getcap отсутствует; null — все доступны. */
     fun missingReason(): String? {
         val missing = mutableListOf<String>()
         if (pkexecMissing()) missing += "pkexec"
         if (setcapMissing()) missing += "setcap"
+        if (getcapMissing()) missing += "getcap"
         if (missing.isEmpty()) return null
         return "нет " + missing.joinToString(" и ") + ": установите " + INSTALL_HINT +
             " (на старых дистрибутивах pkexec входит в policykit-1)"

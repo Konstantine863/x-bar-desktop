@@ -70,6 +70,7 @@ class LinuxTunAccess(
     private val runner: CommandRunner = ProcessCommandRunner,
     private val probe: LinuxTunFileProbe = SystemLinuxTunFileProbe,
     private val privilegeCheck: LinuxPrivilegeCheck = LinuxPrivilegeCheck { null },
+    private val getcapPath: String? = LinuxPrivilegeTools.getcapPath(),
 ) {
     fun status(): TunAccess {
         val core = paths.coreExecutable
@@ -84,13 +85,14 @@ class LinuxTunAccess(
             return TunAccess.Unsupported(reason)
         }
 
-        val getcap = runner.run(listOf("getcap", core.toString()))
+        val getcap = runner.run(listOf(getcapPath ?: "getcap", core.toString()))
         if (getcap.code != 0) {
-            AppLog.w(TAG, "getcap завершился с кодом " + getcap.code + ": " + getcap.stderr)
+            val detail = getcap.stderr.ifBlank { getcap.stdout }.trim()
+            AppLog.w(TAG, "getcap завершился с кодом " + getcap.code + (if (detail.isEmpty()) "" else ": " + detail))
             val reason = if (getcap.code == 127) {
                 "getcap не найден"
             } else {
-                "getcap завершился с кодом " + getcap.code + ": " + getcap.stderr
+                "getcap завершился с кодом " + getcap.code + (if (detail.isEmpty()) "" else ": " + detail)
             }
             return TunAccess.Unknown(reason.trim())
         }
