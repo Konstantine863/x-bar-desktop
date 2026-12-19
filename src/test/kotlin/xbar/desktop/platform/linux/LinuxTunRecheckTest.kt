@@ -27,7 +27,7 @@ class LinuxTunRecheckTest {
         LinuxPaths(env = mapOf("HOME" to dir.toString()), appPath = null, cwd = dir)
 
     private fun access(dir: Path, runner: FakeCommandRunner): LinuxTunAccess =
-        LinuxTunAccess(paths(dir), runner, LinuxTunFileProbe { LinuxTunFileFacts.safe() })
+        LinuxTunAccess(paths(dir), runner, LinuxTunFileProbe { LinuxTunFileFacts.safe() }, getcapPath = null)
 
     @Test
     fun `после setcap повторное чтение показывает Granted, а сброс caps - снова Missing`() {
@@ -58,7 +58,7 @@ class LinuxTunRecheckTest {
         coreUnder(dir)
         var facts = LinuxTunFileFacts.safe()
         val runner = FakeCommandRunner { CommandResult(0, "cap_net_admin,cap_net_raw=ep", "") }
-        val tun = LinuxTunAccess(paths(dir), runner, LinuxTunFileProbe { facts })
+        val tun = LinuxTunAccess(paths(dir), runner, LinuxTunFileProbe { facts }, getcapPath = null)
         assertEquals(TunAccess.Granted, tun.status())
 
         // Обновление распаковало core/xray с чужим владельцем или записью группе.
