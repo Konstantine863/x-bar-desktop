@@ -4,16 +4,16 @@
 ![Linux x86_64](https://img.shields.io/badge/Linux-x86__64-FCC624?logo=linux&logoColor=black)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Compose%20Desktop-Material%203-4285F4)
-![Version](https://img.shields.io/badge/version-1.1.2-A78BFA)
+![Version](https://img.shields.io/badge/version-1.2.0-A78BFA)
 [![CI](https://github.com/Konstantine863/x-bar-desktop/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Konstantine863/x-bar-desktop/actions/workflows/ci.yml)
 
 Клиент доступа к сети через Xray для Windows и Linux: одна подписка, один провайдер, общий интерфейс на Compose Desktop.
 Порт Android-клиента [X-BAR](https://github.com/Konstantine863/x-bar) на нативный десктопный стек.
-Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), релизы — [v1.1.2](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.1.2).
+Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), релизы — [v1.2.0](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.0).
 
 Скачать последнюю версию для Windows: [X-BAR-windows-setup.msi](https://github.com/Konstantine863/x-bar-desktop/releases/latest/download/X-BAR-windows-setup.msi).
 
-Состояние: туннель через ядро Xray (Windows — `xray.exe`, Linux — `xray`), режимы «Прокси» и «TUN», подписки, пинг и трафик, трей, автозапуск, системный прокси, обновления из приложения, Hysteria2 и фрагментация TLS, «Прокси для приложений» на Windows и помощник с локальной моделью (скачивается по требованию и в сборку не входит).
+Состояние: туннель через ядро Xray (Windows — `xray.exe`, Linux — `xray`), режимы «Прокси» и «TUN», подписки, пинг и трафик, трей, автозапуск, системный прокси, обновления из приложения, Hysteria2 и фрагментация TLS, «Прокси для приложений» на Windows, ссылки `xbar://` и помощник с локальной моделью (скачивается по требованию и в сборку не входит).
 Рамка проекта и принципы — [.specify/memory/constitution.md](.specify/memory/constitution.md), спеки — в `specs/`.
 
 ## Скриншоты
@@ -34,6 +34,7 @@
 - **Нативный интерфейс, а не веб-обёртка.** Kotlin + Compose Desktop: темы, акцент, размеры шрифта и окна, фиксация поверх окон, анимация переходов, флаги стран, трей, автозапуск. Анимации привязаны ко времени, поэтому на 120–200 Гц остаются плавными.
 - **Совместимость с Xray.** VLESS, VMess, Trojan, Shadowsocks, SOCKS, Hysteria2; TLS и REALITY, gRPC/WebSocket, фрагментация TLS-рукопожатия и остальные схемы Xray 26.11.9. Ядро обновляется отдельно от интерфейса.
 - **Обновления ставятся из приложения.** Раз в 6 часов (и по кнопке) проверяется последний релиз GitHub; пакет скачивается с проверкой SHA-256 и устанавливается только после действия пользователя: MSI с подтверждением UAC на Windows, deb через `pkexec dpkg -i` или замена портативной копии на Linux. После перезапуска приложение показывает результат установки и проверяет версию.
+- **Своя ссылка `xbar://`.** При первом запуске приложение регистрирует обработчик ссылок в профиле пользователя (Windows — `HKCU\Software\Classes\xbar`, Linux — `~/.local/share/applications/x-bar-url.desktop` и `mimeapps.list`). Ссылка `xbar://import?url=<закодированный https-адрес подписки>` открывает окно и сразу добавляет подписку; `xbar://open` просто открывает X-BAR. Если приложение уже запущено (в том числе в трее), второй экземпляр передаёт ссылку работающему окну.
 - **Предсказуемость и приватность.** Модульные тесты, спецификация и конституция проекта, воспроизводимые MSI, Windows-zip, deb и tar.gz. Профиль локально — `%APPDATA%\X-BAR` или `~/.config/X-BAR` — с резервными копиями и валидацией настроек. Собственной телеметрии нет: сеть нужна для подписки, проверки обновлений и загрузки модели.
 
 **Ограничения:** MSI не подписан (SmartScreen предупредит), модель помощника скачивается отдельно (~0,4–2 ГБ), AmneziaWG на десктопе не поддерживается (нужен отдельный движок). TUN требует повышения прав (UAC на Windows, capabilities на Linux); в Linux TUN работает только для deb-установки, портативная копия в домашнем каталоге его не предлагает. «Прокси для приложений» в Linux-версии недоступен. Трей на Wayland — best-effort: без трея окно продолжает работать.
@@ -48,6 +49,7 @@
 | TUN | UAC, адаптер через `wintun.dll` | `cap_net_admin,cap_net_raw` на `core/xray` (postinst или `pkexec`) |
 | Системный прокси | WinINet/реестр | GNOME/KDE через `gsettings`/`kwriteconfig`; иначе предупреждение |
 | Автозапуск | реестр Windows | `~/.config/autostart/x-bar.desktop` |
+| Ссылка `xbar://` | `HKCU\Software\Classes\xbar` | `~/.local/share/applications/x-bar-url.desktop` + `mimeapps.list` |
 | Профиль и журналы | `%APPDATA%\X-BAR` | `~/.config/X-BAR` (или `$XDG_CONFIG_HOME/X-BAR`) |
 | Обновление | MSI с подтверждением UAC | deb через `pkexec dpkg -i`; tar.gz — замена портативной копии |
 | Прокси для приложений | да | нет |
@@ -60,7 +62,7 @@
 | UI | Compose Multiplatform Desktop 1.7.3 (Material 3) |
 | JDK | 21 (Gradle toolchain) |
 | Сборка | Gradle wrapper 9.6.0 |
-| Артефакты | MSI + Windows zip; Linux deb + tar.gz; `packageName` — `X-BAR` для Windows и `x-bar` для Linux; версия 1.1.2 |
+| Артефакты | MSI + Windows zip; Linux deb + tar.gz; `packageName` — `X-BAR` для Windows и `x-bar` для Linux; версия 1.2.0 |
 | Ядро | Xray 26.11.9: `core/xray.exe` + `core/wintun.dll` (Windows), `core/linux/xray` x86_64 (Linux) |
 
 ## Структура
@@ -94,8 +96,8 @@ Windows:
 ```powershell
 .\gradlew.bat run                  # запуск окна из исходников
 .\gradlew.bat createDistributable  # портативная сборка: build/compose/binaries/main/app/X-BAR
-.\gradlew.bat packageMsi           # MSI: build/compose/binaries/main/msi/X-BAR-1.1.2.msi
-.\gradlew.bat portableZip          # zip: dist/X-BAR-1.1.2-win-x64-portable.zip
+.\gradlew.bat packageMsi           # MSI: build/compose/binaries/main/msi/X-BAR-1.2.0.msi
+.\gradlew.bat portableZip          # zip: dist/X-BAR-1.2.0-win-x64-portable.zip
 .\gradlew.bat test                 # модульные тесты (JUnit 5)
 ```
 
@@ -104,8 +106,8 @@ Linux (Ubuntu 22.04/24.04, JDK 21 с `jpackage`):
 ```bash
 ./gradlew run                        # запуск окна из исходников
 ./gradlew createDistributable        # app image: build/compose/binaries/main/app/x-bar
-./gradlew packageDeb                 # deb: build/compose/binaries/main/deb/x-bar_1.1.2_amd64.deb
-./gradlew linuxPortable              # tar.gz: build/compose/binaries/main/X-BAR-1.1.2-linux-x64-portable.tar.gz
+./gradlew packageDeb                 # deb: build/compose/binaries/main/deb/x-bar_1.2.0_amd64.deb
+./gradlew linuxPortable              # tar.gz: build/compose/binaries/main/X-BAR-1.2.0-linux-x64-portable.tar.gz
 xvfb-run -a ./gradlew test           # тесты с виртуальным дисплеем
 ```
 
@@ -138,7 +140,7 @@ xvfb-run -a ./gradlew test           # тесты с виртуальным ди
 ### deb
 
 ```bash
-sudo apt install ./x-bar_1.1.2_amd64.deb
+sudo apt install ./x-bar_1.2.0_amd64.deb
 x-bar
 ```
 
@@ -155,7 +157,7 @@ x-bar
 ### Портативный tar.gz
 
 ```bash
-tar -xzf X-BAR-1.1.2-linux-x64-portable.tar.gz -C "$HOME/Applications"
+tar -xzf X-BAR-1.2.0-linux-x64-portable.tar.gz -C "$HOME/Applications"
 "$HOME/Applications/X-BAR/bin/x-bar"
 ```
 
@@ -218,10 +220,10 @@ x-bar cli help                 # справка
 
 | Файл | Что внутри |
 | --- | --- |
-| `X-BAR-1.1.2.msi` | установщик Windows, ставит в `Program Files\X-BAR` вместе с рантаймом JRE 21 |
-| `X-BAR-1.1.2-win-x64-portable.zip` | портативная Windows-сборка: распаковать и запустить `X-BAR\X-BAR.exe` |
-| `x-bar_1.1.2_amd64.deb` | Linux-установщик в `/opt/x-bar`, ярлык и postinst с capabilities; `core/xray` исполняемый (0755), зависимости `pkexec | policykit-1, libcap2-bin` |
-| `X-BAR-1.1.2-linux-x64-portable.tar.gz` | портативная Linux-сборка: распаковать и запустить `X-BAR/bin/x-bar` |
+| `X-BAR-1.2.0.msi` | установщик Windows, ставит в `Program Files\X-BAR` вместе с рантаймом JRE 21 |
+| `X-BAR-1.2.0-win-x64-portable.zip` | портативная Windows-сборка: распаковать и запустить `X-BAR\X-BAR.exe` |
+| `x-bar_1.2.0_amd64.deb` | Linux-установщик в `/opt/x-bar`, ярлык и postinst с capabilities; `core/xray` исполняемый (0755), зависимости `pkexec | policykit-1, libcap2-bin` |
+| `X-BAR-1.2.0-linux-x64-portable.tar.gz` | портативная Linux-сборка: распаковать и запустить `X-BAR/bin/x-bar` |
 | `SHA256SUMS.txt` | SHA-256 всех четырёх пакетов, формат `<hash>  <file>` |
 
 Проверка скачанного пакета: `sha256sum -c SHA256SUMS.txt` (Windows — `Get-FileHash`).
@@ -230,6 +232,7 @@ x-bar cli help                 # справка
 
 | Версия | Что изменилось |
 | --- | --- |
+| [v1.2.0](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.0) | своя ссылка `xbar://`: открытие окна и импорт подписки из браузера, регистрация в Windows и Linux, передача ссылки уже запущенному приложению |
 | [v1.1.2](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.1.2) | исправление TUN на Linux: `getcap` и `pkexec` запускаются по абсолютным путям, `getcap` проверяется до запуска, в журнал пишется фактическая ошибка |
 | [v1.1.1](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.1.1) | исправления Linux deb: исполняемый `core/xray` (0755), зависимости pkexec/libcap2-bin, понятные ошибки при отсутствии pkexec/setcap в TUN и автообновлении; tar.gz-обновления не блокируются |
 | [v1.1.0](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.1.0) | Linux-порт: deb и tar.gz, общий релиз с Windows, TUN через capabilities, GNOME/KDE, автозапуск, обновления deb/tar |

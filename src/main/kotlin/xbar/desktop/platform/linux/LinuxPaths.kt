@@ -62,6 +62,17 @@ class LinuxPaths(
     /** XDG_CONFIG_HOME/autostart (или ~/.config/autostart): файл автозапуска (AutostartEntry в data-model.md). */
     val autostartDir: Path = (xdgConfigHome ?: home.resolve(".config")).resolve("autostart")
 
+    private val xdgDataHome: Path? = env["XDG_DATA_HOME"]
+        ?.takeIf { it.isNotBlank() }
+        ?.let { runCatching { Path.of(it) }.getOrNull() }
+        ?.takeIf { it.root != null }
+
+    /** Пользовательские .desktop-файлы (обработчик xbar://). */
+    val applicationsDir: Path = (xdgDataHome ?: home.resolve(".local").resolve("share")).resolve("applications")
+
+    /** XDG-настройки ассоциаций MIME (fallback, если xdg-mime недоступен). */
+    val mimeAppsFile: Path = (xdgConfigHome ?: home.resolve(".config")).resolve("mimeapps.list")
+
     private companion object {
         const val CORE_NAME = "xray"
     }

@@ -56,6 +56,7 @@ class LinuxPlatform(
     )
     private val proxy = LinuxSystemProxy(paths, runner)
     private val autostart = LinuxAutostart(paths)
+    private val uriScheme = LinuxUriScheme(paths, runner)
     private val hwidStore = LinuxHwid()
     private val releaseAssets = LinuxReleaseAssets()
     private val assistant = LinuxAssistantRuntime()
@@ -118,6 +119,8 @@ class LinuxPlatform(
     override fun autostartEnabled(): Boolean = autostart.enabled()
 
     override fun setAutostart(enabled: Boolean): OperationResult = autostart.set(enabled)
+
+    override fun registerUriScheme(): OperationResult = uriScheme.register()
 
     override fun applyTitleBar(window: Window, dark: Boolean): Boolean = false
 

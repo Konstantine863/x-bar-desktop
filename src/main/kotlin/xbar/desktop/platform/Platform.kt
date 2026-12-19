@@ -118,6 +118,9 @@ interface Platform {
     fun autostartEnabled(): Boolean
     fun setAutostart(enabled: Boolean): OperationResult
 
+    /** Регистрация обработчика xbar:// для текущего пользователя. */
+    fun registerUriScheme(): OperationResult = OperationResult(false, "ОС не поддерживается")
+
     fun applyTitleBar(window: Window, dark: Boolean): Boolean
     fun traySupported(): Boolean
     fun hwid(): String

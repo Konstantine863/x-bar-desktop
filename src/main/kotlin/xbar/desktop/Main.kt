@@ -37,6 +37,7 @@ import xbar.desktop.win.TrayApp
 import xbar.desktop.win.TrayMenuItem
 import xbar.desktop.win.TrayMenuWindow
 import xbar.desktop.cli.XbarCli
+import xbar.desktop.core.DeepLink
 import xbar.desktop.data.AppLog
 import xbar.desktop.data.HwidStore
 import xbar.desktop.data.InstanceLock
@@ -86,6 +87,7 @@ private fun ApplicationScope.AppRoot(arguments: List<String>) {
     Paths.ensureDirs()
     HwidStore.load()
     if (!InstanceLock.acquire()) {
+        DeepLink.find(arguments)?.let { DeepLink.sendToRunningInstance(Paths.dataDir, it) }
         AppLog.w("App", "Второй экземпляр не запущен")
         kotlin.system.exitProcess(0)
     }
@@ -103,6 +105,14 @@ private fun ApplicationScope.AppRoot(arguments: List<String>) {
     var pendingConnectApplied by remember { mutableStateOf(false) }
     var autostart by remember { mutableStateOf(Platforms.current.autostartEnabled()) }
 
+    // Новое окно создаётся после переключения windowVisible — поднимаем его уже показанным.
+    LaunchedEffect(windowVisible) {
+        if (windowVisible) {
+            delay(150)
+            bringWindowToFront()
+        }
+    }
+
     // После запроса UAC старая копия выходит, чтобы новая заняла единственный экземпляр.
     LaunchedEffect(model.exitForRestart) {
         if (model.exitForRestart) {
@@ -117,6 +127,9 @@ private fun ApplicationScope.AppRoot(arguments: List<String>) {
     LaunchedEffect(Unit) {
         if (!pendingConnectApplied) {
             pendingConnectApplied = true
+            runCatching { Platforms.current.registerUriScheme() }
+                .onSuccess { if (!it.ok) AppLog.w("App", "xbar://: " + it.message) }
+                .onFailure { AppLog.w("App", "xbar://: " + it.message) }
             val target = mainArgumentsPendingConnect(arguments)
                 ?: model.profile.pendingConnect.takeIf { it.isNotBlank() }
             if (!target.isNullOrBlank()) {
@@ -128,6 +141,31 @@ private fun ApplicationScope.AppRoot(arguments: List<String>) {
             }
             if (model.settings.pingOnStartup) model.pingAll()
             model.maybeCheckUpdates()
+            DeepLink.find(arguments)?.let { raw ->
+                val link = DeepLink.parse(raw)
+                windowVisible = true
+                if (link?.subscriptionUrl != null) {
+                    screen = Screen.Servers
+                    model.addProvider(link.subscriptionUrl)
+                } else {
+                    bringWindowToFront()
+                }
+            }
+        }
+    }
+
+    // Ссылка из второго экземпляра (xbar://): показываем окно и импортируем подписку, если она в ссылке.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(500)
+            val raw = DeepLink.consumePending(Paths.dataDir) ?: continue
+            val link = DeepLink.parse(raw)
+            windowVisible = true
+            if (link?.subscriptionUrl != null) {
+                screen = Screen.Servers
+                model.addProvider(link.subscriptionUrl)
+            }
+            bringWindowToFront()
         }
     }
 
@@ -379,4 +417,16 @@ private fun mainArguments(args: Array<String> = emptyArray()): List<String> {
 private fun mainArgumentsPendingConnect(arguments: List<String>): String? {
     val index = arguments.indexOf("--autoconnect")
     return if (index >= 0 && index + 1 < arguments.size) arguments[index + 1] else null
+}
+
+/** Окно могло быть свёрнуто или спрятано в трей — поднимаем его поверх остальных. */
+private fun bringWindowToFront() {
+    runCatching {
+        for (window in java.awt.Window.getWindows()) {
+            if (window is java.awt.Frame && window.isShowing && window.title == "X-BAR") {
+                window.toFront()
+                window.requestFocus()
+            }
+        }
+    }
 }
