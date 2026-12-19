@@ -265,6 +265,11 @@ jobs:
           sha256sum --check --strict SHA256SUMS.txt
           cat SHA256SUMS.txt
 
+      - name: Add stable-name Windows installer
+        run: |
+          set -euo pipefail
+          cp "dist/X-BAR-${VERSION}.msi" dist/X-BAR-windows-setup.msi
+
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:

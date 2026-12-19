@@ -108,6 +108,7 @@ Check ($release.Contains("sha256sum --check")) "release.yml must verify the gene
 Check ($release.Contains("unzip -l")) "release.yml must inspect the Windows zip with unzip -l"
 Check ($release.Contains("dpkg-deb -c")) "release.yml must inspect the deb with dpkg-deb -c"
 Check ($release.Contains("tar -tzf")) "release.yml must inspect the Linux tar.gz with tar -tzf"
+Check ($release.Contains("X-BAR-windows-setup.msi")) "release.yml must publish the stable-name Windows installer"
 
 $readme = Read-Utf8 "README.md"
 foreach ($checkName in $requiredChecks) {

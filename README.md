@@ -11,6 +11,8 @@
 Порт Android-клиента [X-BAR](https://github.com/Konstantine863/x-bar) на нативный десктопный стек.
 Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), релизы — [v1.1.2](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.1.2).
 
+Скачать последнюю версию для Windows: [X-BAR-windows-setup.msi](https://github.com/Konstantine863/x-bar-desktop/releases/latest/download/X-BAR-windows-setup.msi).
+
 Состояние: туннель через ядро Xray (Windows — `xray.exe`, Linux — `xray`), режимы «Прокси» и «TUN», подписки, пинг и трафик, трей, автозапуск, системный прокси, обновления из приложения, Hysteria2 и фрагментация TLS, «Прокси для приложений» на Windows и помощник с локальной моделью (скачивается по требованию и в сборку не входит).
 Рамка проекта и принципы — [.specify/memory/constitution.md](.specify/memory/constitution.md), спеки — в `specs/`.
 
