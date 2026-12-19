@@ -1,21 +1,48 @@
 package xbar.desktop.platform.windows
 
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
 import xbar.desktop.platform.CommandRunner
 import xbar.desktop.platform.ProcessCommandRunner
 
-/** Регистрация схемы xbar:// в HKCU\Software\Classes (без прав администратора). */
+/** Регистрация схемы xbar:// в HKCU\\Software\\Classes (без прав администратора). */
 object WindowsUriScheme {
     const val SCHEME = "xbar"
 
-    internal fun commands(exe: String): List<List<String>> = listOf(
-        listOf("reg", "add", "HKCU\\Software\\Classes\\$SCHEME", "/ve", "/t", "REG_SZ", "/d", "URL:X-BAR", "/f"),
-        listOf("reg", "add", "HKCU\\Software\\Classes\\$SCHEME", "/v", "URL Protocol", "/t", "REG_SZ", "/d", "", "/f"),
-        listOf(
-            "reg", "add", "HKCU\\Software\\Classes\\$SCHEME\\shell\\open\\command",
-            "/ve", "/t", "REG_SZ", "/d", "\"$exe\" \"%1\"", "/f",
-        ),
-    )
+    /**
+     * reg.exe не принимает кавычки в /d при запуске через ProcessBuilder,
+     * поэтому регистрируем через временный .reg-файл в UTF-16LE с BOM.
+     */
+    internal fun regFileContent(exe: String): String {
+        val command = "\"$exe\" \"%1\""
+            .replace("\\", "\\\\")
+            .replace("\"", "\\\"")
+        return listOf(
+            "Windows Registry Editor Version 5.00",
+            "",
+            "[HKEY_CURRENT_USER\\Software\\Classes\\$SCHEME]",
+            "@=\"URL:X-BAR\"",
+            "\"URL Protocol\"=\"\"",
+            "",
+            "[HKEY_CURRENT_USER\\Software\\Classes\\$SCHEME\\shell\\open\\command]",
+            "@=\"$command\"",
+            "",
+        ).joinToString("\r\n")
+    }
 
-    fun register(exe: String, runner: CommandRunner = ProcessCommandRunner): Boolean =
-        commands(exe).all { runner.run(it).code == 0 }
+    fun register(exe: String, runner: CommandRunner = ProcessCommandRunner): Boolean {
+        var file: Path? = null
+        return try {
+            val temp = Files.createTempFile("xbar-uri-", ".reg")
+            file = temp
+            val bom = byteArrayOf(0xFF.toByte(), 0xFE.toByte())
+            Files.write(temp, bom + regFileContent(exe).toByteArray(StandardCharsets.UTF_16LE))
+            runner.run(listOf("reg", "import", temp.toString())).code == 0
+        } catch (_: Throwable) {
+            false
+        } finally {
+            file?.let { runCatching { Files.deleteIfExists(it) } }
+        }
+    }
 }
