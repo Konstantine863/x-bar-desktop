@@ -98,6 +98,17 @@ class WindowsPlatform(installKindOverride: InstallKind? = null) : Platform {
         OperationResult(false, t.message ?: "Автозапуск не изменён")
     }
 
+    override fun registerUriScheme(): OperationResult {
+        val exe = Autostart.appExecutable()
+            ?: return OperationResult(false, "Схема xbar:// не зарегистрирована: запуск не из X-BAR.exe")
+        return if (WindowsUriScheme.register(exe)) {
+            AppLog.i(TAG, "Схема xbar:// зарегистрирована: $exe")
+            OperationResult(true)
+        } else {
+            OperationResult(false, "Схема xbar:// не зарегистрирована в реестре")
+        }
+    }
+
     override fun applyTitleBar(window: Window, dark: Boolean): Boolean =
         runCatching { TitleBar.applyDarkMode(window, dark) }.getOrDefault(false)
 

@@ -36,7 +36,8 @@ object Autostart {
         return "\"" + exe + "\" --tray"
     }
 
-    private fun executable(): String {
+    /** Путь к настоящему X-BAR.exe; null в dev-запуске (java.exe не должен открывать xbar://). */
+    internal fun appExecutable(): String? {
         System.getProperty("jpackage.app-path")?.let { return it }
         val candidate = ProcessHandle.current().info().command().orElse(null)
         if (candidate != null && candidate.lowercase().endsWith(".exe") &&
@@ -44,6 +45,9 @@ object Autostart {
         ) {
             return candidate
         }
-        return File(System.getProperty("java.home"), "bin/java.exe").absolutePath
+        return null
     }
+
+    private fun executable(): String =
+        appExecutable() ?: File(System.getProperty("java.home"), "bin/java.exe").absolutePath
 }
