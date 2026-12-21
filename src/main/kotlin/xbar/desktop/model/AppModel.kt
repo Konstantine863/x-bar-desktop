@@ -63,9 +63,6 @@ private const val PING_RETRY_MS = 1_500L
 /** Автообновление подписок: как часто проверять истёкшие интервалы. */
 private const val AUTO_UPDATE_TICK_MS = 60_000L
 
-/** Проверка обновлений приложения при старте — не чаще раза в 6 часов (Android UpdateManager). */
-private const val UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000L
-
 class AppModel(initial: Profile = Profiles.load()) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
@@ -421,7 +418,13 @@ class AppModel(initial: Profile = Profiles.load()) {
         if (started.isFailure) {
             val error = started.exceptionOrNull()
             AppLog.e("Session", "Ядро не запустилось", error)
-            setState(SessionState.Error, error?.message)
+            val raw = error?.message.orEmpty()
+            val shown = if (raw.contains("failed to listen TCP on")) {
+                "Локальный порт занят другим процессом. Закройте другой X-BAR и повторите."
+            } else {
+                error?.message
+            }
+            setState(SessionState.Error, shown)
             return false
         }
 
@@ -758,12 +761,9 @@ class AppModel(initial: Profile = Profiles.load()) {
 
     private var updateJob: Job? = null
 
-    /** При старте: проверяем не чаще раза в 6 часов, как на Android. */
+    /** При старте: если автообновление включено — проверяем сразу, без интервала. */
     fun maybeCheckUpdates() {
         if (!settings.updateCheckEnabled) return
-        val now = System.currentTimeMillis()
-        if (now - settings.lastUpdateCheckAt < UPDATE_CHECK_INTERVAL_MS) return
-        updateSettings { it.copy(lastUpdateCheckAt = now) }
         checkUpdates()
     }
 

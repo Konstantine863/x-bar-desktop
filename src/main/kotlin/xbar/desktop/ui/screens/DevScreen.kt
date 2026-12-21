@@ -210,6 +210,12 @@ fun DevScreen(model: AppModel, onBack: () -> Unit) {
                         }
                     },
                 )
+                TunnelSwitchRow(
+                    title = "Показывать процесс модели",
+                    note = "Вывод llama-server в карточке помощника (виден при включённом режиме разработчика)",
+                    checked = model.settings.devShowModelProcess,
+                    onCheckedChange = { checked -> model.updateSettings { s -> s.copy(devShowModelProcess = checked) } },
+                )
             }
 
             TunnelSectionTitle("Переопределения интерфейса")

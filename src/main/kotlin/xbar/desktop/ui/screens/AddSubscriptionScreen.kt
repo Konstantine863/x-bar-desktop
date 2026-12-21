@@ -94,9 +94,9 @@ fun AddSubscriptionScreen(
             }
 
             // Импорт подписки без ввода ссылки: из буфера обмена или из файла (просьба 10.12.2026).
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 OutlinedButton(
                     onClick = {
@@ -107,7 +107,7 @@ fun AddSubscriptionScreen(
                             else -> importText(text)
                         }
                     },
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) {
                     Text(TEXT_PASTE)
                 }
@@ -121,7 +121,7 @@ fun AddSubscriptionScreen(
                             else -> importText(text)
                         }
                     },
-                    modifier = Modifier.weight(1f).height(48.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
                 ) {
                     Text(TEXT_FROM_FILE)
                 }

@@ -48,6 +48,7 @@ import xbar.desktop.platform.OsFamily
 import xbar.desktop.platform.Platforms
 import xbar.desktop.ui.screens.AddSubscriptionScreen
 import xbar.desktop.ui.screens.AssistantScreen
+import xbar.desktop.ui.screens.AssistantTask
 import xbar.desktop.ui.screens.DevScreen
 import xbar.desktop.ui.screens.LogsScreen
 import xbar.desktop.ui.screens.ServerListScreen
@@ -283,6 +284,7 @@ private fun ApplicationScope.AppRoot(arguments: List<String>) {
                             if (!result.ok) model.toast = result.message ?: "Автозапуск не изменён"
                         },
                         onOpen = { windowVisible = true },
+                        onAssistant = { screen = Screen.Assistant; windowVisible = true },
                         onExit = { exitRequested = true },
                     ),
                 )
@@ -300,6 +302,16 @@ private fun ApplicationScope.AppRoot(arguments: List<String>) {
 
     LaunchedEffect(model.isConnected) {
         TrayApp.setTooltip(if (model.isConnected) "X-BAR — подключено" else "X-BAR — выключено")
+    }
+
+    // Ответ помощника готов: если окно скрыто или открыт другой экран — уведомляем через трей.
+    var lastCompletedAnswers by remember { mutableStateOf(AssistantTask.completedCount) }
+    LaunchedEffect(AssistantTask.completedCount) {
+        val count = AssistantTask.completedCount
+        if (count > lastCompletedAnswers && (!windowVisible || screen != Screen.Assistant)) {
+            runCatching { TrayApp.showMessage("Помощник", "Ответ готов") }
+        }
+        lastCompletedAnswers = count
     }
 
     LaunchedEffect(exitRequested) {
@@ -328,6 +340,7 @@ private fun trayMenuItems(
     autostart: Boolean,
     onAutostart: (Boolean) -> Unit,
     onOpen: () -> Unit,
+    onAssistant: () -> Unit,
     onExit: () -> Unit,
 ): List<TrayMenuItem> {
     val status = when {
@@ -349,6 +362,7 @@ private fun trayMenuItems(
             onClick = { model.pingAll(model.activeServer?.providerId) },
         ),
         TrayMenuItem(label = "Открыть X-BAR", separatorBefore = true, onClick = onOpen),
+        TrayMenuItem(label = "Помощник", onClick = onAssistant),
         TrayMenuItem(
             label = "Автозапуск",
             checked = autostart,

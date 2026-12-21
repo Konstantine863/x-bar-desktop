@@ -1,6 +1,7 @@
 package xbar.desktop.core
 
 import java.io.IOException
+import java.io.RandomAccessFile
 import java.net.HttpURLConnection
 import java.net.ServerSocket
 import java.net.URL
@@ -39,16 +40,67 @@ object AssistantModel {
     private const val HEALTH_WAIT_MS = 30_000L
     private const val CHAT_TIMEOUT_MS = 120_000
 
+    /** Контекст llama-server в токенах: 6000 символов диагностики + system prompt + ответ до 768 токенов помещаются. */
+    internal const val SERVER_CONTEXT_TOKENS = 8192
+
     /** Абсолютные пути, диск Windows и компонент «..» пишут вне каталога распаковки. */
     private val UNSAFE_TAR_ENTRY = Regex("""(^[/\\]|^[A-Za-z]:|(?:^|[/\\])\.\.(?:[/\\]|$))""")
 
-    /** Каталог моделей (статический, без сети) и оценка размера для подписи. */
-    data class Model(val id: String, val label: String, val file: String, val approxBytes: Long)
+    enum class Tier { LIGHT, HEAVY }
+
+    /** Каталог моделей (статический, без сети), оценка размера и требования к ПК. */
+    data class Model(
+        val id: String,
+        val label: String,
+        val file: String,
+        val approxBytes: Long,
+        val tier: Tier,
+        val recommended: Boolean,
+        val repo: String,
+        val note: String,
+    )
 
     val models = listOf(
-        Model("0.5b", "0,5B — быстрая", "qwen2.5-0.5b-instruct-q4_k_m.gguf", 420_000_000L),
-        Model("1.5b", "1,5B — средняя", "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1_120_000_000L),
-        Model("3b", "3B — умнее", "qwen2.5-3b-instruct-q4_k_m.gguf", 2_000_000_000L),
+        Model(
+            "0.5b", "0,5B — быстрая", "qwen2.5-0.5b-instruct-q4_k_m.gguf", 420_000_000L,
+            Tier.LIGHT, false, "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+            "Подойдёт любому ПК: около 2 ГБ ОЗУ, 0,5 ГБ на диске.",
+        ),
+        Model(
+            "0.5b-coder", "0,5B Code — для кода", "qwen2.5-coder-0.5b-instruct-q4_k_m.gguf", 420_000_000L,
+            Tier.LIGHT, false, "Qwen/Qwen2.5-Coder-0.5B-Instruct-GGUF",
+            "Лёгкая модель для вопросов о коде: около 2 ГБ ОЗУ, 0,5 ГБ на диске.",
+        ),
+        Model(
+            "1.5b", "1,5B — средняя", "qwen2.5-1.5b-instruct-q4_k_m.gguf", 1_120_000_000L,
+            Tier.LIGHT, true, "Qwen/Qwen2.5-1.5B-Instruct-GGUF",
+            "Оптимальна для большинства ПК: около 4 ГБ ОЗУ, 1,2 ГБ на диске.",
+        ),
+        Model(
+            "1.5b-coder", "1,5B Code — для кода", "qwen2.5-coder-1.5b-instruct-q4_k_m.gguf", 1_120_000_000L,
+            Tier.LIGHT, true, "Qwen/Qwen2.5-Coder-1.5B-Instruct-GGUF",
+            "Средняя модель для вопросов о коде: около 4 ГБ ОЗУ, 1,2 ГБ на диске.",
+        ),
+        Model(
+            "3b", "3B — умнее", "qwen2.5-3b-instruct-q4_k_m.gguf", 2_000_000_000L,
+            Tier.HEAVY, true, "Qwen/Qwen2.5-3B-Instruct-GGUF",
+            "Для ПК с 8 ГБ ОЗУ: около 6 ГБ ОЗУ, 2 ГБ на диске.",
+        ),
+        Model(
+            "3b-coder", "3B Code — для кода", "qwen2.5-coder-3b-instruct-q4_k_m.gguf", 2_000_000_000L,
+            Tier.HEAVY, false, "Qwen/Qwen2.5-Coder-3B-Instruct-GGUF",
+            "Для ПК с 8 ГБ ОЗУ, вопросы о коде: около 6 ГБ ОЗУ, 2 ГБ на диске.",
+        ),
+        Model(
+            "7b", "7B — максимальная", "Qwen2.5-7B-Instruct-Q4_K_M.gguf", 4_700_000_000L,
+            Tier.HEAVY, true, "bartowski/Qwen2.5-7B-Instruct-GGUF",
+            "Нужен мощный ПК: около 12 ГБ ОЗУ, 5 ГБ на диске.",
+        ),
+        Model(
+            "7b-coder", "7B Code — для кода", "Qwen2.5-Coder-7B-Instruct-Q4_K_M.gguf", 4_700_000_000L,
+            Tier.HEAVY, false, "bartowski/Qwen2.5-Coder-7B-Instruct-GGUF",
+            "Нужен мощный ПК, вопросы о коде: около 12 ГБ ОЗУ, 5 ГБ на диске.",
+        ),
     )
 
     fun model(id: String): Model = models.firstOrNull { it.id == id } ?: models.first()
@@ -175,10 +227,8 @@ object AssistantModel {
         }
     }
 
-    private fun modelUrl(model: Model): String {
-        val size = model.id
-        return "https://huggingface.co/Qwen/Qwen2.5-" + size + "-Instruct-GGUF/resolve/main/" + model.file
-    }
+    internal fun modelUrl(model: Model): String =
+        "https://huggingface.co/" + model.repo + "/resolve/main/" + model.file
 
     /** Сборка llama.cpp под текущую ОС: Windows-архив на Windows, ubuntu-архив на Linux. */
     private fun runtime(): AssistantRuntime = runtimeOverride ?: Platforms.current.assistantRuntime()
@@ -355,6 +405,35 @@ object AssistantModel {
         found
     }.getOrNull()
 
+    /**
+     * Число потоков инференса: не больше половины доступных ядер, минимум 1.
+     * Чистая функция — тестируется без запуска сервера.
+     */
+    internal fun resolveInferenceThreads(availableCores: Int, requestedThreads: Int): Int =
+        maxOf(1, minOf(requestedThreads, maxOf(1, availableCores / 2)))
+
+    /**
+     * Команда запуска llama-server: контекст SERVER_CONTEXT_TOKENS токенов, чтобы диагностика
+     * (до 6000 символов), системный промпт и ответ до 768 токенов помещались без обрезки;
+     * потоки ограничены resolveInferenceThreads (не больше половины ядер).
+     */
+    internal fun serverCommand(
+        exe: Path,
+        model: Path,
+        port: Int,
+        requestedThreads: Int = Runtime.getRuntime().availableProcessors(),
+    ): List<String> {
+        val cores = Runtime.getRuntime().availableProcessors()
+        val threads = resolveInferenceThreads(cores, requestedThreads)
+        return listOf(
+            exe.toString(), "-m", model.toString(),
+            "--host", "127.0.0.1", "--port", port.toString(),
+            "-c", SERVER_CONTEXT_TOKENS.toString(),
+            "-t", threads.toString(),
+            "--no-webui",
+        )
+    }
+
     /** Запуск сервера на первом свободном порту 18080…18089; повторный запуск гасит прежний. */
     suspend fun startServer(modelId: String): Int? = withContext(Dispatchers.IO) {
         stopServer()
@@ -374,11 +453,7 @@ object AssistantModel {
             status = Status.Failed("Нет свободного порта 18080–18089")
             return@withContext null
         }
-        val command = listOf(
-            exe.toString(), "-m", file.toString(),
-            "--host", "127.0.0.1", "--port", port.toString(),
-            "-c", "4096", "--no-webui",
-        )
+        val command = serverCommand(exe, file, port)
         val process = try {
             ProcessBuilder(command)
                 .directory(exe.parent.toFile())
@@ -445,6 +520,27 @@ object AssistantModel {
         Files.readAllLines(logFile).lastOrNull { it.isNotBlank() }?.take(160) ?: "нет журнала"
     }.getOrDefault("нет журнала")
 
+    /**
+     * Хвост журнала llama-server для карточки «Показывать процесс модели»:
+     * пустая строка, если файла нет, он пуст или ошибка. Читает только последние
+     * maxChars байт, а не весь файл; для небольшого файла хвост совпадает с файлом.
+     */
+    fun logTail(maxChars: Int = 4000): String {
+        if (maxChars <= 0) return ""
+        return runCatching {
+            val file = logFile.toFile()
+            if (!file.isFile || file.length() <= 0L) return@runCatching ""
+            RandomAccessFile(file, "r").use { raf ->
+                val length = raf.length()
+                val start = (length - maxChars).coerceAtLeast(0L)
+                val bytes = ByteArray((length - start).toInt())
+                raf.seek(start)
+                raf.readFully(bytes)
+                String(bytes, Charsets.UTF_8)
+            }
+        }.getOrDefault("")
+    }
+
     /** Остановить сервер и его дерево; ждать 3 с (вызывается и из shutdown). */
     fun stopServer() {
         val process = server ?: return
@@ -472,16 +568,16 @@ object AssistantModel {
     /** Системный промпт называет ОС пользователя, а не «Windows» на всех платформах (FR-063). */
     internal fun systemPrompt(context: String, osLabel: String = Platforms.current.osLabel): String =
         "Ты помощник VPN-клиента X-BAR на " + osLabel + ". Отвечай по-русски, коротко и по делу. " +
-            "Опирайся на диагностику ниже; не выдумывай факты.\n" + context.take(3000)
+            "Опирайся на диагностику ниже; не выдумывай факты.\n" + context
 
     /** Ответ модели; null — ошибка или модель не запущена (экран переходит на правила). */
-    suspend fun chat(question: String, context: String): String? = withContext(Dispatchers.IO) {
+    suspend fun chat(question: String, context: String, maxTokens: Int = 512): String? = withContext(Dispatchers.IO) {
         val port = serverPort
         if (port <= 0 || !running) return@withContext null
         val system = systemPrompt(context)
         val body = Json.encodeToString(
             kotlinx.serialization.json.JsonObject.serializer(),
-            buildChatRequest(system, question),
+            buildChatRequest(system, question, maxTokens),
         )
         try {
             val connection = (URL("http://127.0.0.1:" + port + "/v1/chat/completions").openConnection() as HttpURLConnection).apply {
@@ -504,9 +600,9 @@ object AssistantModel {
         }
     }
 
-    private fun buildChatRequest(system: String, question: String): JsonObject =
+    internal fun buildChatRequest(system: String, question: String, maxTokens: Int = 512): JsonObject =
         Json.parseToJsonElement(
-            "{\"model\":\"local\",\"temperature\":0.3,\"max_tokens\":512,\"stream\":false," +
+            "{\"model\":\"local\",\"temperature\":0.3,\"max_tokens\":" + maxTokens + ",\"stream\":false," +
                 "\"messages\":[{\"role\":\"system\",\"content\":" + quote(system) + "}," +
                 "{\"role\":\"user\",\"content\":" + quote(question) + "}]}",
         ).jsonObject
@@ -514,12 +610,12 @@ object AssistantModel {
     private fun quote(text: String): String =
         "\"" + text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n") + "\""
 
-    /** choices[0].message.content, обрезанный до 4000 символов; null — нечитаемый ответ. */
+    /** choices[0].message.content, обрезанный только по краям; null — нечитаемый ответ. */
     internal fun parseChatCompletion(json: String): String? = runCatching {
         val content = Json.parseToJsonElement(json).jsonObject
             .getValue("choices").jsonArray.first().jsonObject
             .getValue("message").jsonObject
             .getValue("content").jsonPrimitive.content
-        content.trim().take(4000).takeIf { it.isNotEmpty() }
+        content.trim().takeIf { it.isNotEmpty() }
     }.getOrNull()
 }

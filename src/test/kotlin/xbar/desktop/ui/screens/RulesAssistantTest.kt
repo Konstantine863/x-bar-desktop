@@ -83,4 +83,31 @@ class RulesAssistantTest {
         assertEquals(Severity.ERROR, findings.first().severity)
         assertTrue(findings.size <= 8)
     }
+
+    @Test
+    fun logPeriodDropsOldLinesButKeepsStacktraceContinuation() {
+        val now = 1_000_000_000L
+        val old = line("2026-12-10 09:00:00.000 W/X: old", now - LogPeriod.DAY.millis!! - 1)
+        val fresh = line("2026-12-10 10:00:00.000 E/X: fresh", now - 1_000L)
+        val cont = line("  at stack", null)
+        assertEquals(
+            listOf(fresh, cont),
+            linesWithinPeriod(listOf(old, fresh, cont), LogPeriod.DAY.cutoff(now)),
+        )
+        assertEquals(1, linesWithinPeriod(listOf(old), null).size)
+    }
+
+    @Test
+    fun errorLinesKeepWarningsErrorsAndStackTrace() {
+        val lines = listOf(
+            line("2026-12-10 10:00:00.000 I/App: ok", 1),
+            line("2026-12-10 10:00:01.000 W/X: warn", 2),
+            line("  at warn", null),
+            line("2026-12-10 10:00:02.000 I/App: again", 3),
+            line("2026-12-10 10:00:03.000 E/X: boom", 4),
+            line("  at boom", null),
+            line("2026-12-10 10:00:04.000 D/X: debug", 5),
+        )
+        assertEquals(listOf(lines[1], lines[2], lines[4], lines[5]), errorLines(lines))
+    }
 }

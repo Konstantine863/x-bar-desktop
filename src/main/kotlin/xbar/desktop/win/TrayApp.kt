@@ -10,7 +10,7 @@ import xbar.desktop.data.AppLog
 
 /**
  * Значок в системном трее на AWT; меню — своё окно в палитре приложения.
- * Всплывающих уведомлений на десктопе нет: уведомления остаются на телефоне.
+ * Всплывающие уведомления — balloon-сообщения значка (showMessage, например ответ помощника).
  */
 object TrayApp {
 
@@ -71,6 +71,11 @@ object TrayApp {
 
     fun setTooltip(text: String) {
         icon?.toolTip = text.take(127)
+    }
+
+    /** Balloon-уведомление (например, готовый ответ помощника): без значка — тихий пропуск. */
+    fun showMessage(title: String, text: String) {
+        runCatching { icon?.displayMessage(title, text, TrayIcon.MessageType.INFO) }
     }
 
     fun remove() {

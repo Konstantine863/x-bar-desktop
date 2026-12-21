@@ -2,6 +2,7 @@ package xbar.desktop.data
 
 import java.io.RandomAccessFile
 import java.nio.channels.FileLock
+import java.nio.file.Files
 
 /** Один экземпляр приложения: второй запуск видит занятый файл и завершается. */
 object InstanceLock {
@@ -46,10 +47,16 @@ object InstanceLock {
 
     @Synchronized
     fun release() {
+        // Файл принадлежит этому процессу, только пока у него есть действующая блокировка:
+        // после release в restartElevated старый экземпляр не должен удалять файл нового.
+        val owned = lock?.isValid == true
         runCatching { lock?.release() }
         runCatching { file?.close() }
         lock = null
         file = null
-        runCatching { Paths.instanceFile.toFile().delete() }
+        if (!owned) return
+        val path = Paths.instanceFile
+        val ours = runCatching { Files.readString(path).trim() }.getOrNull() == ProcessHandle.current().pid().toString()
+        if (ours) runCatching { Files.deleteIfExists(path) }
     }
 }

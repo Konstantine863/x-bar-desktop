@@ -56,4 +56,13 @@ class InstanceLockLinuxTest {
             "живой PID " + parent.pid() + " из instance.json должен блокировать второй экземпляр",
         )
     }
+
+    @Test
+    fun releaseWithoutOwnedLockKeepsNewInstanceFile() = useDataDir { dataDir ->
+        val instanceFile = dataDir.resolve("instance.json")
+        InstanceLock.release()
+        Files.writeString(instanceFile, "999999")
+        InstanceLock.release()
+        assertTrue(Files.exists(instanceFile), "release без своей блокировки не должен удалять файл нового экземпляра")
+    }
 }

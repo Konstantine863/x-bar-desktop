@@ -9,11 +9,13 @@ import java.nio.file.StandardCopyOption
 
 /**
  * Ссылка xbar:// для открытия desktop-приложения из браузера.
- * Поддерживается xbar://import?url=<http(s)-подписка> (также подойдёт любой путь с ?url=).
+ * Поддерживается xbar://import?url=<http(s)-подписка>, xbar://import/<http(s)-подписка>
+ * (как есть или percent-encoded, как на Android) и любой путь с ?url=.
  */
 object DeepLink {
     const val SCHEME = "xbar"
     private const val PENDING_FILE = "pending-link.txt"
+    private const val IMPORT_PREFIX = "$SCHEME://import/"
 
     data class Parsed(val raw: String, val subscriptionUrl: String?)
 
@@ -26,12 +28,25 @@ object DeepLink {
     fun parse(raw: String): Parsed? {
         val trimmed = raw.trim()
         if (!isDeepLink(trimmed)) return null
-        val uri = runCatching { URI(trimmed) }.getOrNull() ?: return Parsed(trimmed, null)
-        val subscription = queryParameter(uri.rawQuery, "url")
+        val uri = runCatching { URI(trimmed) }.getOrNull()
+        val fromQuery = uri?.rawQuery?.let { queryParameter(it, "url") }
             ?.trim()
-            ?.takeIf { it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true) }
+            ?.takeIf(::isHttpUrl)
+        val subscription = fromQuery ?: subscriptionFromPath(trimmed)
         return Parsed(trimmed, subscription)
     }
+
+    /** xbar://import/<url>: саму ссылку берём из исходной строки, чтобы не терять её query-параметры. */
+    private fun subscriptionFromPath(raw: String): String? {
+        if (!raw.startsWith(IMPORT_PREFIX, ignoreCase = true)) return null
+        val payload = raw.substring(IMPORT_PREFIX.length).trimStart('/').trim()
+        if (payload.isEmpty()) return null
+        val decoded = if (isHttpUrl(payload)) payload else decode(payload).trim()
+        return decoded.takeIf(::isHttpUrl)
+    }
+
+    private fun isHttpUrl(value: String): Boolean =
+        value.startsWith("https://", ignoreCase = true) || value.startsWith("http://", ignoreCase = true)
 
     /** Второй экземпляр не получает блокировку — передаёт ссылку уже запущенному окну через файл. */
     fun sendToRunningInstance(dataDir: Path, link: String) {

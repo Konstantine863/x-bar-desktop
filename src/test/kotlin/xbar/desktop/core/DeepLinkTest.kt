@@ -23,6 +23,20 @@ class DeepLinkTest {
     }
 
     @Test
+    fun parsesSubscriptionFromImportPathAsIsOrPercentEncoded() {
+        assertEquals(
+            "https://example.com/sub?token=abc+def&x=1",
+            DeepLink.parse("xbar://import/https://example.com/sub?token=abc+def&x=1")?.subscriptionUrl,
+        )
+        assertEquals(
+            "https://example.com/sub?token=abc+def",
+            DeepLink.parse("XBAR://import/https%3A%2F%2Fexample.com%2Fsub%3Ftoken%3Dabc%2Bdef")?.subscriptionUrl,
+        )
+        assertNull(DeepLink.parse("xbar://import/ftp%3A%2F%2Fexample.com")?.subscriptionUrl)
+        assertNull(DeepLink.parse("xbar://import/")?.subscriptionUrl)
+    }
+
+    @Test
     fun findsDeepLinkAmongStartupArguments() {
         assertEquals(
             "XBAR://import?url=https%3A%2F%2Fexample.com",
