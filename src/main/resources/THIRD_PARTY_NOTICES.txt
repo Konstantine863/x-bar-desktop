@@ -1,0 +1,68 @@
+X-BAR Desktop — уведомления о сторонних лицензиях
+==================================================
+
+СОБСТВЕННАЯ ЛИЦЕНЗИЯ
+
+X-BAR Desktop
+Copyright (C) 2026 VizorLabs
+
+Это свободная программа: вы можете распространять и/или изменять её на условиях
+GNU General Public License в редакции 3 (GPLv3) или (по вашему выбору) любой
+последующей редакции. Краткое уведомление — файл NOTICE в репозитории
+(https://github.com/Konstantine863/x-bar-desktop); полный текст лицензии GPLv3 —
+https://www.gnu.org/licenses/gpl-3.0.html и файл LICENSE репозитория.
+
+СТОРОННИЕ КОМПОНЕНТЫ
+
+1. Xray-core
+   Файлы:       core/xray.exe (Windows), core/xray (Linux), core/geoip.dat, core/geosite.dat
+   Copyright:   Project X / XTLS
+   Лицензия:    Mozilla Public License 2.0 (текст — core/LICENSE в поставке,
+                https://www.mozilla.org/en-US/MPL/2.0/)
+   Источник:    https://github.com/XTLS/Xray-core
+
+2. Wintun
+   Файл:        core/wintun.dll
+   Copyright:   WireGuard LLC
+   Лицензия:    Prebuilt Binaries License (текст — core/LICENSE-Wintun в поставке,
+                https://www.wintun.net/)
+   Использование: DLL загружается динамически только через Permitted API (wintun.h);
+                лицензия разрешает распространение вместе с ПО, использующим DLL
+                лишь через этот API. Сам DLL не изменяется.
+
+3. Kotlin (стандартная библиотека, kotlin-stdlib)
+   Copyright:   JetBrains s.r.o.
+   Лицензия:    Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+   Источник:    подключается Gradle как зависимость (org.jetbrains.kotlin).
+
+4. Compose Multiplatform / Jetpack Compose (compose.desktop, material3,
+   material-icons-extended)
+   Copyright:   JetBrains s.r.o., Google LLC
+   Лицензия:    Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+   Источник:    подключаются Gradle как зависимости (org.jetbrains.compose).
+
+5. Gradle Wrapper (gradlew, gradlew.bat, gradle/wrapper/*)
+   Copyright:   Gradle Inc.
+   Лицензия:    Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+
+6. JNA / jna-platform (версия 5.14.0)
+   Copyright:   https://github.com/java-native-access/jna
+   Лицензия:    Apache License 2.0 или LGPL 2.1+ (двойная лицензия;
+                https://github.com/java-native-access/jna/blob/master/LICENSE)
+   Источник:    https://github.com/java-native-access/jna
+
+7. kotlinx-serialization-json (версия 1.8.1)
+   Copyright:   JetBrains s.r.o.
+   Лицензия:    Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+   Источник:    https://github.com/Kotlin/kotlinx.serialization
+
+8. kotlinx-coroutines-swing (версия 1.8.0)
+   Copyright:   JetBrains s.r.o.
+   Лицензия:    Apache License 2.0 (https://www.apache.org/licenses/LICENSE-2.0)
+   Источник:    https://github.com/Kotlin/kotlinx.coroutines
+
+ПРИМЕЧАНИЕ О МОДЕЛЯХ ПОМОЩНИКА
+
+Локальная модель помощника и llama.cpp скачиваются приложением отдельно,
+по явному действию пользователя, и в состав сборки X-BAR Desktop не входят.
+На их лицензии и распространение действуют условия соответствующих правообладателей.

@@ -85,12 +85,14 @@ data class Settings(
     @SerialName("log_retention_days") val logRetentionDays: Int = 7,
     @SerialName("dev_mode") val devMode: Boolean = false,
     @SerialName("dev_menu_enabled") val devMenuEnabled: Boolean = true,
+    /** Показывать вывод llama-server в карточке помощника (только в режиме разработчика). */
+    @SerialName("dev_show_model_process") val devShowModelProcess: Boolean = false,
     @SerialName("repo_url") val repoUrl: String = DEFAULT_REPO_URL,
     @SerialName("ping_mode") val pingMode: String = "group",
     @SerialName("update_check_enabled") val updateCheckEnabled: Boolean = true,
-    /** Время последней проверки обновлений, мс: при старте проверяем не чаще раза в 6 часов. */
+    /** Время последней проверки обновлений, мс: нужно для статуса и совместимости. */
     @SerialName("last_update_check_at") val lastUpdateCheckAt: Long = 0,
-    /** Скачиваемая локальная модель помощника: 0.5b | 1.5b | 3b (сама модель в сборку не входит). */
+    /** Скачиваемая локальная модель помощника (ид из каталога AssistantModel; сама модель в сборку не входит). */
     @SerialName("assistant_model") val assistantModel: String = "0.5b",
 ) {
     /** Диапазоны по data-model.md; испорченные значения заменяются умолчаниями. */
@@ -116,13 +118,18 @@ data class Settings(
             fragmentInterval = if (FRAGMENT_RANGE.matches(fragmentInterval)) fragmentInterval else d.fragmentInterval,
             perAppMode = if (perAppMode in listOf("off", "on", "bypass")) perAppMode else d.perAppMode,
             pingMode = if (pingMode in listOf("group", "server")) pingMode else d.pingMode,
-            assistantModel = if (assistantModel in listOf("0.5b", "1.5b", "3b")) assistantModel else d.assistantModel,
+            assistantModel = if (assistantModel in ASSISTANT_MODELS) assistantModel else d.assistantModel,
             // Профили, сохранённые до разделения репозиториев, указывали на Android-релизы.
             repoUrl = if (repoUrl == LEGACY_REPO_URL) DEFAULT_REPO_URL else repoUrl,
         )
     }
 
     companion object {
+        private val ASSISTANT_MODELS = setOf(
+            "0.5b", "0.5b-coder", "1.5b", "1.5b-coder",
+            "3b", "3b-coder", "7b", "7b-coder",
+        )
+
         /** Форматы fragmentation-*: диапазон байт/миллисекунд или список пакетов. */
         private val FRAGMENT_RANGE = Regex("^\\d{1,4}(?:-\\d{1,4})?$")
         private val FRAGMENT_PACKETS = Regex("^(?:\\d{1,3}(?:-\\d{1,3})?|tlshello|all)$")

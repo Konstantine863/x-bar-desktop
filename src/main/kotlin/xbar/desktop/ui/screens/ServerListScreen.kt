@@ -113,6 +113,7 @@ import xbar.desktop.ui.theme.mainTextColor
 import xbar.desktop.ui.theme.menuTextColor
 import xbar.desktop.ui.theme.settingsTheme
 import java.awt.Toolkit
+import java.awt.datatransfer.DataFlavor
 import java.awt.datatransfer.StringSelection
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -151,6 +152,8 @@ private const val TEXT_OPEN_TELEGRAM = "Telegram"
 private const val TEXT_OPEN_SUPPORT = "Поддержка"
 private const val TEXT_INVALID_LINK = "Некорректная ссылка"
 private const val TEXT_URL_HINT = "URL-адрес подписки"
+private const val TEXT_PASTE = "Вставить"
+private const val TEXT_CLIPBOARD_NO_LINK = "В буфере обмена нет ссылки"
 private const val TEXT_URL_PLACEHOLDER = "vless://… или https://… (можно несколько строк)"
 private const val TEXT_MODE_PROXY = "Прокси"
 private const val TEXT_MODE_TUN = "TUN"
@@ -1191,6 +1194,15 @@ private fun ProviderUrlDialog(
                     maxLines = 4,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                TextButton(
+                    onClick = {
+                        val link = clipboardLinkOrNull(clipboardText())
+                        if (link != null) onSave(link) else error = TEXT_CLIPBOARD_NO_LINK
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(TEXT_PASTE)
+                }
                 if (error != null) {
                     Spacer(Modifier.height(8.dp))
                     Text(
@@ -1234,11 +1246,20 @@ private fun GroupPulseDot(color: Color, modifier: Modifier = Modifier) {
 private fun looksLikeHttpUrl(raw: String): Boolean =
     Regex("^https?://\\S+$", RegexOption.IGNORE_CASE).matches(raw.trim())
 
+/** Ссылка из буфера обмена: trim + проверка http(s); null — буфер пуст или не ссылка (порт Android 1.0.19). */
+internal fun clipboardLinkOrNull(raw: String?): String? =
+    raw?.trim()?.takeIf { looksLikeHttpUrl(it) }
+
 private fun copyToClipboard(text: String) {
     runCatching {
         Toolkit.getDefaultToolkit().systemClipboard.setContents(StringSelection(text), null)
     }
 }
+
+/** Текст из системного буфера обмена; null — буфер пуст, недоступен или в нём не текст. */
+private fun clipboardText(): String? = runCatching {
+    Toolkit.getDefaultToolkit().systemClipboard.getData(DataFlavor.stringFlavor) as? String
+}.getOrNull()
 
 /** Сохранение конфига в файл: диалог выбора пути как в выборе картинки фона. */
 private fun saveConfigToFile(text: String): Boolean {
@@ -1293,7 +1314,7 @@ private fun updatedText(updatedAt: Long): String {
 }
 
 /** Значения вида base64:… из подписки декодируем, остальное отдаём как есть. */
-private fun decodeBase64Value(raw: String): String {
+internal fun decodeBase64Value(raw: String): String {
     val text = if (raw.startsWith("base64:", ignoreCase = true)) {
         runCatching {
             String(java.util.Base64.getMimeDecoder().decode(raw.substringAfter(':')), Charsets.UTF_8)
@@ -1301,5 +1322,7 @@ private fun decodeBase64Value(raw: String): String {
     } else {
         raw
     }
-    return text.replace("\r", " ").replace("\n", " ").trim()
+    // Переносы строк из подписки сохраняем: объявление рисуется построчно по центру карточки.
+    return text.replace("\r\n", "\n").replace('\r', '\n')
+        .lines().joinToString("\n") { it.trim() }.trim()
 }

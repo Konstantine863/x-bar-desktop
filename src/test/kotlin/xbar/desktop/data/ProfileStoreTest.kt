@@ -56,10 +56,12 @@ class ProfileStoreTest {
     @Test
     fun assistantModelIsValidated() {
         val file = tempFile()
-        Profiles.save(Profiles.load(file).copy(settings = Settings(assistantModel = "7b")), file)
+        Profiles.save(Profiles.load(file).copy(settings = Settings(assistantModel = "99b")), file)
         assertEquals("0.5b", Profiles.load(file).settings.assistantModel)
-        Profiles.save(Profiles.load(file).copy(settings = Settings(assistantModel = "3b")), file)
-        assertEquals("3b", Profiles.load(file).settings.assistantModel)
+        Profiles.save(Profiles.load(file).copy(settings = Settings(assistantModel = "7b")), file)
+        assertEquals("7b", Profiles.load(file).settings.assistantModel)
+        Profiles.save(Profiles.load(file).copy(settings = Settings(assistantModel = "1.5b-coder")), file)
+        assertEquals("1.5b-coder", Profiles.load(file).settings.assistantModel)
     }
 
     @Test
@@ -124,5 +126,20 @@ class ProfileStoreTest {
         val text = Files.readString(file)
         assertTrue(text.contains("future_key"))
         assertTrue(text.contains("future_root"))
+    }
+
+    @Test
+    fun devShowModelProcessDefaultsToFalseAndRoundTrips() {
+        val file = tempFile()
+        assertFalse(Profiles.load(file).settings.devShowModelProcess)
+        Profiles.save(Profiles.load(file).copy(settings = Settings(devShowModelProcess = true)), file)
+        assertTrue(Profiles.load(file).settings.devShowModelProcess)
+    }
+
+    @Test
+    fun oldProfileWithoutDevShowModelProcessGetsFalse() {
+        val file = tempFile()
+        Files.writeString(file, """{"version":1,"settings":{"dev_mode":true},"providers":[],"servers":[]}""")
+        assertFalse(Profiles.load(file).settings.devShowModelProcess)
     }
 }

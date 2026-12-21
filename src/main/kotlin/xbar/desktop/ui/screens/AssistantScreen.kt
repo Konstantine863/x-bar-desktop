@@ -4,9 +4,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
@@ -19,6 +22,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -48,6 +52,7 @@ import java.time.format.DateTimeFormatter
 
 private const val TAG = "Assistant"
 private const val LOG_TAIL_BYTES = 200 * 1024
+private const val LOG_DIAGNOSTICS_CHARS = 6000
 private const val MAX_FINDINGS = 8
 private const val TRAFFIC_IDLE_MS = 30_000L
 private const val SAMPLE_LIMIT = 200
@@ -66,29 +71,32 @@ private val HWID_PATTERN = Regex(
 )
 
 /** Вопросы про саму модель: отвечаем из кода, а не диагностикой. */
-private val IDENTITY_QUESTION = Regex(
+internal val IDENTITY_QUESTION = Regex(
     "что ты за модель|что ты за ии|кто ты|какая ты модель|какая модель|" +
         "chto ty|kto ty|what model|who are you|what are you|which model",
     RegexOption.IGNORE_CASE,
 )
 
 /** Вопрос «кто ты»: отвечаем из кода, не тратя запуск модели. */
-private const val IDENTITY_ANSWER =
+internal const val IDENTITY_ANSWER =
     "Я помощник X-BAR: разбираю проблемы подключения по журналу и настройкам приложения. " +
         "Если локальная модель скачана и запущена, отвечаю ей; иначе работаю офлайн по правилам."
 
 /** Находки правил + хвост лога: отвечаем по реальным данным. */
-private val TECHNICAL_QUESTION = Regex(
+internal val TECHNICAL_QUESTION = Regex(
     "vpn|подключ|туннел|прокси|пинг|узел|сервер|групп|лог|ошибк|не работ|блокир|tls|dns|трафик",
     RegexOption.IGNORE_CASE,
 )
 
-private const val NON_TECHNICAL_ANSWER =
+internal const val NON_TECHNICAL_ANSWER =
     "Я разбираю только технические вопросы о подключении: VPN, узлы, подписки, журнал и ошибки."
 
-private const val EXPLAIN_QUESTION = "Объясни последнюю ошибку из лога простыми словами и что сделать?"
+internal const val EXPLAIN_QUESTION = "Объясни последнюю ошибку из лога простыми словами и что сделать?"
+internal const val ALL_ERRORS_QUESTION = "Найди и объясни все ошибки из лога за выбранный период и что сделать?"
+internal const val ALL_LOG_QUESTION = "Разбери весь лог за выбранный период: что не так и что сделать?"
 
 private val LOG_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss.SSS")
+private val ERROR_LEVEL = Regex(" [WE]/")
 
 /** Насколько находка важна: ERROR ломает подключение, WARNING — нестабильность. */
 internal enum class Severity { OK, WARNING, ERROR }
@@ -101,6 +109,16 @@ internal data class Finding(
 )
 
 internal data class LogLine(val time: Long?, val text: String)
+
+/** Период журнала для умной проверки и вопросов (как на Android). */
+internal enum class LogPeriod(val label: String, val millis: Long?) {
+    HOUR("Час", 3_600_000L),
+    DAY("День", 86_400_000L),
+    WEEK("Неделя", 604_800_000L),
+    ALL("Всё", null);
+
+    fun cutoff(now: Long): Long? = millis?.let { now - it }
+}
 
 private class Rule(
     val title: String,
@@ -118,94 +136,25 @@ private class Rule(
 fun AssistantScreen(model: AppModel, onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
 
-    var findings by remember { mutableStateOf<List<Finding>?>(null) }
-    var analyzing by remember { mutableStateOf(false) }
+    var logPeriod by remember { mutableStateOf(LogPeriod.WEEK) }
     var question by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf<String?>(null) }
-    var modelAnswer by remember { mutableStateOf(false) }
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     var modelStatus by remember {
         mutableStateOf(AssistantModel.currentStatus(model.settings.assistantModel))
     }
 
-    suspend fun checkNow(): List<Finding> {
+    suspend fun checkNow(period: LogPeriod): List<Finding> {
         val providers = model.providers
         val servers = model.servers.size
         val socksPort = model.settings.socksPort
         val state = model.sessionState
         val error = model.errorMessage
-        return withContext(Dispatchers.IO) { analyze(providers, servers, socksPort, state, error) }
+        return withContext(Dispatchers.IO) { analyze(providers, servers, socksPort, state, error, period) }
     }
 
-    fun runCheck() {
-        if (analyzing) return
-        analyzing = true
-        scope.launch {
-            try {
-                findings = checkNow()
-            } finally {
-                analyzing = false
-            }
-        }
-    }
-
-    fun ask() {
-        val q = question.trim()
-        if (q.isEmpty()) return
-        if (IDENTITY_QUESTION.containsMatchIn(q)) {
-            answer = IDENTITY_ANSWER
-            modelAnswer = false
-            return
-        }
-        val snapshot = findings
-        scope.launch {
-            val context = withContext(Dispatchers.IO) {
-                diagnosticsText(snapshot, logChars = 2500, limit = 2500)
-            }
-            val llm = if (AssistantModel.running) {
-                withContext(Dispatchers.IO) { AssistantModel.chat(q, context) }
-            } else {
-                null
-            }
-            if (llm != null) {
-                answer = llm
-                modelAnswer = true
-            } else {
-                modelAnswer = false
-                answer = if (TECHNICAL_QUESTION.containsMatchIn(q)) {
-                    diagnosticsText(snapshot)
-                } else {
-                    NON_TECHNICAL_ANSWER
-                }
-            }
-        }
-    }
-
-    fun explainLastError() {
-        if (analyzing) return
-        analyzing = true
-        question = EXPLAIN_QUESTION
-        scope.launch {
-            try {
-                val snapshot = checkNow()
-                findings = snapshot
-                val context = withContext(Dispatchers.IO) {
-                    diagnosticsText(snapshot, logChars = 2500, limit = 2500)
-                }
-                val llm = if (AssistantModel.running) {
-                    withContext(Dispatchers.IO) { AssistantModel.chat(EXPLAIN_QUESTION, context) }
-                } else {
-                    null
-                }
-                answer = llm ?: context
-                modelAnswer = llm != null
-            } finally {
-                analyzing = false
-            }
-        }
-    }
-
-    LaunchedEffect(Unit) { runCheck() }
+    // Запуск и состояние запросов — на уровне приложения (AssistantTask): single-flight,
+    // ответ не теряется при уходе с экрана и скрытии окна.
+    LaunchedEffect(Unit) { AssistantTask.runCheck(logPeriod) { period -> checkNow(period) } }
 
     LaunchedEffect(model.settings.assistantModel) {
         while (true) {
@@ -223,9 +172,17 @@ fun AssistantScreen(model: AppModel, onBack: () -> Unit) {
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            CheckCard(analyzing = analyzing, onCheck = ::runCheck)
+            CheckCard(
+                analyzing = AssistantTask.busy,
+                period = logPeriod,
+                onPeriodChange = { chosen ->
+                    logPeriod = chosen
+                    AssistantTask.runCheck(chosen) { period -> checkNow(period) }
+                },
+                onCheck = { AssistantTask.runCheck(logPeriod) { period -> checkNow(period) } },
+            )
 
-            findings?.forEach { finding -> FindingCard(finding) }
+            AssistantTask.findings?.forEach { finding -> FindingCard(finding) }
 
             AssistantModelCard(
                 selected = model.settings.assistantModel,
@@ -245,6 +202,8 @@ fun AssistantScreen(model: AppModel, onBack: () -> Unit) {
                 },
                 onStop = { AssistantModel.stopServer() },
                 onDelete = { AssistantModel.deleteModel(model.settings.assistantModel) },
+                showModelProcess = model.settings.devMode && model.settings.devMenuEnabled &&
+                    model.settings.devShowModelProcess,
             )
 
             TunnelCard {
@@ -268,21 +227,46 @@ fun AssistantScreen(model: AppModel, onBack: () -> Unit) {
                     placeholder = { Text("Например: почему не работает YouTube через VPN?") },
                 )
                 Button(
-                    onClick = ::ask,
-                    enabled = question.isNotBlank(),
+                    onClick = { AssistantTask.ask(question, logPeriod) },
+                    enabled = question.isNotBlank() && !AssistantTask.busy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Спросить")
                 }
                 OutlinedButton(
-                    onClick = ::explainLastError,
-                    enabled = !analyzing,
+                    onClick = {
+                        question = EXPLAIN_QUESTION
+                        AssistantTask.explainLastError(logPeriod) { period -> checkNow(period) }
+                    },
+                    enabled = !AssistantTask.busy,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     Text("Разобрать последнюю ошибку")
                 }
-                answer?.let { text ->
-                    if (modelAnswer) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            question = ALL_ERRORS_QUESTION
+                            AssistantTask.askAboutAll(errorsOnly = true, period = logPeriod) { period -> checkNow(period) }
+                        },
+                        enabled = !AssistantTask.busy,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Отправить все ошибки")
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            question = ALL_LOG_QUESTION
+                            AssistantTask.askAboutAll(errorsOnly = false, period = logPeriod) { period -> checkNow(period) }
+                        },
+                        enabled = !AssistantTask.busy,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("Отправить весь лог")
+                    }
+                }
+                AssistantTask.answer?.let { text ->
+                    if (AssistantTask.modelAnswer) {
                         Text(
                             text = "Ответ локальной модели",
                             style = MaterialTheme.typography.labelSmall,
@@ -300,6 +284,7 @@ fun AssistantScreen(model: AppModel, onBack: () -> Unit) {
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 internal fun AssistantModelCard(
     selected: String,
     status: AssistantModel.Status,
@@ -309,7 +294,15 @@ internal fun AssistantModelCard(
     onStart: () -> Unit,
     onStop: () -> Unit,
     onDelete: () -> Unit,
+    showModelProcess: Boolean = false,
 ) {
+    val selectedModel = AssistantModel.model(selected)
+    var tab by remember { mutableStateOf(ModelTab.initial(selectedModel)) }
+    var processExpanded by remember { mutableStateOf(false) }
+    var processLog by remember { mutableStateOf("") }
+    LaunchedEffect(processExpanded) {
+        if (processExpanded) processLog = AssistantModel.logTail()
+    }
     TunnelCard {
         Text(
             text = "Локальная модель",
@@ -322,15 +315,44 @@ internal fun AssistantModelCard(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            AssistantModel.models.forEach { model ->
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            ModelTab.entries.forEach { option ->
                 FilterChip(
-                    selected = model.id == selected,
-                    onClick = { onSelect(model.id) },
-                    label = { Text(model.label) },
+                    selected = tab == option,
+                    onClick = { tab = option },
+                    label = { Text(option.label) },
                 )
             }
         }
+        val visibleModels = AssistantModel.models.filter(tab::includes)
+        if (visibleModels.isEmpty()) {
+            Text(
+                text = "Скачанных моделей пока нет. Скачайте модель на вкладках «Рекомендуемые», «Лёгкие» или «Тяжёлые».",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                visibleModels.forEach { option ->
+                    FilterChip(
+                        selected = option.id == selected,
+                        onClick = { onSelect(option.id) },
+                        label = { Text(option.label) },
+                    )
+                }
+            }
+        }
+        Text(
+            text = selectedModel.note,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
         when (status) {
             is AssistantModel.Status.Downloading -> {
                 val total = status.total
@@ -395,11 +417,36 @@ internal fun AssistantModelCard(
                 }
             }
         }
+        if (showModelProcess) {
+            TextButton(onClick = { processExpanded = !processExpanded }) {
+                Text(if (processExpanded) "Скрыть процесс модели" else "Показать процесс модели")
+            }
+            if (processExpanded) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 240.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = if (processLog.isBlank()) "Журнал llama-server пуст" else processLog,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
-private fun CheckCard(analyzing: Boolean, onCheck: () -> Unit) {
+@OptIn(ExperimentalLayoutApi::class)
+private fun CheckCard(
+    analyzing: Boolean,
+    period: LogPeriod,
+    onPeriodChange: (LogPeriod) -> Unit,
+    onCheck: () -> Unit,
+) {
     TunnelCard {
         Text(
             text = "Умная проверка",
@@ -407,11 +454,23 @@ private fun CheckCard(analyzing: Boolean, onCheck: () -> Unit) {
             fontWeight = FontWeight.SemiBold,
         )
         Text(
-            text = "Анализ последних ~200 КБ журнала, состояния туннеля и подписок. " +
+            text = "Анализ журнала за выбранный период, состояния туннеля и подписок. " +
                 "Работает офлайн, без модели.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LogPeriod.entries.forEach { option ->
+                FilterChip(
+                    selected = option == period,
+                    onClick = { onPeriodChange(option) },
+                    label = { Text(option.label) },
+                )
+            }
+        }
         Button(onClick = onCheck, enabled = !analyzing, modifier = Modifier.fillMaxWidth()) {
             Text(if (analyzing) "Проверяю…" else "Проверить")
         }
@@ -467,15 +526,19 @@ private fun analyze(
     socksPort: Int,
     state: SessionState,
     error: String?,
-): List<Finding> = analyzeFindings(
-    providers = providers,
-    servers = servers,
-    socksPort = socksPort,
-    state = state,
-    error = error,
-    allLines = readLogTail(),
-    now = System.currentTimeMillis(),
-)
+    period: LogPeriod,
+): List<Finding> {
+    val now = System.currentTimeMillis()
+    return analyzeFindings(
+        providers = providers,
+        servers = servers,
+        socksPort = socksPort,
+        state = state,
+        error = error,
+        allLines = readLogTail(period.cutoff(now)),
+        now = now,
+    )
+}
 
 /** Тело правил без чтения лога: lines и now передаются снаружи (так его проверяет тест). */
 internal fun analyzeFindings(
@@ -660,7 +723,7 @@ private fun trafficIdleMs(lines: List<LogLine>, now: Long, state: SessionState):
     return idle.takeIf { it > TRAFFIC_IDLE_MS }
 }
 
-private fun severityLabel(severity: Severity): String = when (severity) {
+internal fun severityLabel(severity: Severity): String = when (severity) {
     Severity.ERROR -> "Ошибка"
     Severity.WARNING -> "Внимание"
     Severity.OK -> "OK"
@@ -691,22 +754,23 @@ private fun summary(
     }
 }
 
-/** Находки правил + хвост лога — ответ на технический вопрос без модели. */
-private fun diagnosticsText(
+/**
+ * Находки правил + хвост лога в бюджете AssistantDiagnostics: лог читается с запасом,
+ * итоговое усечение делает только AssistantDiagnostics и только с явным маркером.
+ */
+internal fun diagnosticsText(
     findings: List<Finding>?,
-    logChars: Int = 900,
-    limit: Int = 1200,
+    budgetChars: Int = AssistantDiagnostics.ASK_BUDGET_CHARS,
+    period: LogPeriod = LogPeriod.ALL,
+    errorsOnly: Boolean = false,
 ): String {
-    val parts = mutableListOf<String>()
-    findings?.takeIf { it.isNotEmpty() }?.forEach { finding ->
-        parts += "[" + severityLabel(finding.severity) + "] " + finding.title + ": " +
-            finding.detail + ". " + finding.hint
+    val log = runCatching { logTextFor(period, errorsOnly, LOG_DIAGNOSTICS_CHARS) }.getOrNull()
+    val logText = when {
+        log != null && log.isNotBlank() -> log
+        errorsOnly && log != null -> "Ошибок в журнале за выбранный период не найдено."
+        else -> ""
     }
-    runCatching {
-        val log = AppLog.tail(8192).takeLast(logChars)
-        if (log.isNotBlank()) parts += "Лог:\n" + log
-    }
-    return parts.joinToString("\n").take(limit)
+    return AssistantDiagnostics.build(findings.orEmpty(), logText, budgetChars)
 }
 
 private fun truncate(text: String, limit: Int = SAMPLE_LIMIT): String {
@@ -714,8 +778,32 @@ private fun truncate(text: String, limit: Int = SAMPLE_LIMIT): String {
     return if (oneLine.length <= limit) oneLine else oneLine.take(limit - 1) + "…"
 }
 
+/** Строки журнала за период: без времени в строке — это продолжение (stacktrace) и остаётся. */
+internal fun linesWithinPeriod(lines: List<LogLine>, cutoff: Long?): List<LogLine> =
+    if (cutoff == null) lines else lines.filter { it.time == null || it.time >= cutoff }
+
+/** Только строки уровня W/E и следующие за ними строки stacktrace. */
+internal fun errorLines(lines: List<LogLine>): List<LogLine> {
+    var inError = false
+    return lines.filter { line ->
+        if (line.time != null) inError = ERROR_LEVEL.containsMatchIn(line.text)
+        inError
+    }
+}
+
+/** Текст журнала за период (все строки или только ошибки), не длиннее maxChars с конца. */
+internal fun logTextFor(
+    period: LogPeriod,
+    errorsOnly: Boolean,
+    maxChars: Int = LOG_DIAGNOSTICS_CHARS,
+): String {
+    val lines = readLogTail(period.cutoff(System.currentTimeMillis()))
+    val selected = if (errorsOnly) errorLines(lines) else lines
+    return selected.joinToString("\n") { it.text }.takeLast(maxChars)
+}
+
 /** Читает последние ~200 КБ app.log; первая (обрезанная) строка отбрасывается. */
-private fun readLogTail(): List<LogLine> {
+private fun readLogTail(cutoff: Long? = null): List<LogLine> {
     val file = AppLog.file().toFile()
     val length = if (file.isFile) file.length() else 0L
     if (length <= 0L) return emptyList()
@@ -736,10 +824,11 @@ private fun readLogTail(): List<LogLine> {
     var text = String(bytes, Charsets.UTF_8)
     if (start > 0L) text = text.substringAfter('\n', "")
 
-    return text.lineSequence()
+    val lines = text.lineSequence()
         .filter { it.isNotBlank() }
         .map { line -> LogLine(parseTime(line), line) }
         .toList()
+    return linesWithinPeriod(lines, cutoff)
 }
 
 private fun parseTime(line: String): Long? {
@@ -750,4 +839,27 @@ private fun parseTime(line: String): Long? {
             .toInstant()
             .toEpochMilli()
     }.getOrNull()
+}
+
+/** Вкладки каталога моделей: рекомендуемые, лёгкие, тяжёлые и реально скачанные. */
+internal enum class ModelTab(val label: String) {
+    RECOMMENDED("Рекомендуемые"),
+    LIGHT("Лёгкие"),
+    HEAVY("Тяжёлые"),
+    DOWNLOADED("Скачанные");
+
+    fun includes(model: AssistantModel.Model): Boolean = when (this) {
+        RECOMMENDED -> model.recommended
+        LIGHT -> model.tier == AssistantModel.Tier.LIGHT
+        HEAVY -> model.tier == AssistantModel.Tier.HEAVY
+        DOWNLOADED -> AssistantModel.isReady(model.id)
+    }
+
+    companion object {
+        fun initial(model: AssistantModel.Model): ModelTab = when {
+            model.recommended -> RECOMMENDED
+            model.tier == AssistantModel.Tier.LIGHT -> LIGHT
+            else -> HEAVY
+        }
+    }
 }

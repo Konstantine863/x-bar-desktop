@@ -83,6 +83,14 @@ import kotlin.math.abs
 private const val DEV_CODE = "68680648"
 private const val DEV_TAPS_REQUIRED = 10
 
+internal const val THIRD_PARTY_NOTICES_FALLBACK =
+    "Текст сторонних лицензий недоступен: ресурс THIRD_PARTY_NOTICES.txt не найден в сборке."
+
+/** Читает /THIRD_PARTY_NOTICES.txt из classpath (UTF-8); при отсутствии или ошибке — понятный fallback. */
+internal fun thirdPartyNoticesText(stream: java.io.InputStream?): String =
+    runCatching { stream?.use { it.readBytes().toString(Charsets.UTF_8) }?.takeIf { it.isNotBlank() } }
+        .getOrNull() ?: THIRD_PARTY_NOTICES_FALLBACK
+
 @Composable
 fun SettingsScreen(
     model: AppModel,
@@ -124,6 +132,7 @@ private fun SettingsContent(
     var expandedSections by remember { mutableStateOf(setOf<String>()) }
     var showThemeDialog by remember { mutableStateOf(false) }
     var showDevDialog by remember { mutableStateOf(false) }
+    var showLicensesDialog by remember { mutableStateOf(false) }
     var devCode by remember { mutableStateOf("") }
     var aboutClicks by remember { mutableIntStateOf(0) }
     var showResetConfirm by remember { mutableStateOf(false) }
@@ -647,6 +656,8 @@ private fun SettingsContent(
                     AboutLinkRow("Проект на GitHub", "https://github.com/Konstantine863/x-bar-desktop")
                     HorizontalDivider()
                     AboutLinkRow("Релизы и обновления", "https://github.com/Konstantine863/x-bar-desktop/releases/latest")
+                    HorizontalDivider()
+                    SettingsNavigateRow(title = "Лицензии") { showLicensesDialog = true }
                     if (settings.devMode && settings.devMenuEnabled) {
                         HorizontalDivider()
                         SettingsNavigateRow(title = "Для разработчика") { onOpenDev() }
@@ -712,7 +723,7 @@ private fun SettingsContent(
                     HorizontalDivider()
                     SettingsSwitchRow(
                         title = "Автообновление",
-                        note = "Проверять при запуске и скачивать обновление (не чаще раза в 6 часов)",
+                        note = "Проверять при запуске и скачивать обновление",
                         checked = settings.updateCheckEnabled,
                     ) { checked -> model.updateSettings { s -> s.copy(updateCheckEnabled = checked) } }
                 }
@@ -790,6 +801,33 @@ private fun SettingsContent(
             dismissButton = {
                 TextButton(onClick = { showDevDialog = false }) {
                     Text("Отмена")
+                }
+            },
+        )
+    }
+
+    if (showLicensesDialog) {
+        AlertDialog(
+            onDismissRequest = { showLicensesDialog = false },
+            title = { Text("Лицензии") },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 420.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        text = thirdPartyNoticesText(
+                            Thread.currentThread().contextClassLoader?.getResourceAsStream("THIRD_PARTY_NOTICES.txt"),
+                        ),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showLicensesDialog = false }) {
+                    Text("Закрыть")
                 }
             },
         )
