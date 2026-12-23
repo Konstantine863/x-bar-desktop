@@ -1,11 +1,12 @@
 package xbar.desktop.ui.screens
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -42,10 +44,14 @@ import xbar.desktop.model.AppModel
 import kotlin.math.min
 
 private const val TEXT_QR_TITLE = "Передача подписки"
+private const val TEXT_QR_SUBTITLE = "Выберите способ передачи подписки на другое устройство"
+private const val TEXT_QR_IP = "IP-адрес устройства: "
+private const val TEXT_QR_PORT = "Порт: "
+private const val TEXT_QR_TOKEN = "Токен: "
+private const val TEXT_QR_SCAN_LABEL = "QR-код для сканирования:"
 private const val TEXT_QR_INSTRUCTION =
-    "Откройте «Поделиться» подпиской в X-BAR на телефоне, выберите «По QR-коду» и отсканируйте код."
-private const val TEXT_QR_SAME_WIFI = "Оба устройства должны быть подключены к одной сети Wi-Fi."
-private const val TEXT_QR_VALIDITY = "Код действует 15 минут и только для одного подключения."
+    "Отсканируйте этот QR-код на телефоне-отправителе, чтобы передать подписку на это устройство"
+private const val TEXT_QR_SAME_WIFI = "Оба устройства должны быть подключены к одной сети Wi-Fi"
 private const val TEXT_QR_EXPIRED = "Срок действия кода истёк"
 private const val TEXT_QR_NO_IP = "Не удалось определить локальный IP-адрес. Подключите компьютер к сети и обновите код."
 private const val TEXT_QR_ERROR = "Ошибка сервера приёма подписки"
@@ -95,62 +101,89 @@ fun QrShareScreen(model: AppModel, onBack: () -> Unit) {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp).verticalScroll(rememberScrollState()),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            IconButton(onClick = onBack) {
+        Box(modifier = Modifier.fillMaxWidth()) {
+            IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = colors.onSurface)
             }
             Text(
                 text = TEXT_QR_TITLE,
                 style = MaterialTheme.typography.titleLarge,
                 color = colors.onSurface,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
             )
         }
-        Spacer(Modifier.height(12.dp))
+        Text(
+            text = TEXT_QR_SUBTITLE,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.onSurfaceVariant,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(Modifier.height(20.dp))
         val current = session
         if (current != null && error == null) {
-            Box(
-                modifier = Modifier.fillMaxWidth().background(Color.White, MaterialTheme.shapes.large).padding(12.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                QrCodeCanvas(current.text, Modifier.size(240.dp))
+            Column(modifier = Modifier.fillMaxWidth()) {
+                Text(
+                    text = TEXT_QR_IP + current.payload.ip,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = TEXT_QR_PORT + current.payload.port,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = TEXT_QR_TOKEN + current.payload.token.take(8) + "...",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface,
+                )
             }
-            Spacer(Modifier.height(14.dp))
+            Spacer(Modifier.height(18.dp))
             Text(
-                text = TEXT_QR_INSTRUCTION,
+                text = TEXT_QR_SCAN_LABEL,
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.onSurface,
                 textAlign = TextAlign.Center,
                 modifier = Modifier.fillMaxWidth(),
             )
-            Spacer(Modifier.height(8.dp))
-            Text(
-                text = TEXT_QR_SAME_WIFI,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-            Spacer(Modifier.height(4.dp))
-            Text(
-                text = TEXT_QR_VALIDITY,
-                style = MaterialTheme.typography.bodySmall,
-                color = colors.onSurfaceVariant,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
             Spacer(Modifier.height(12.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
+                    .background(Color.White, RoundedCornerShape(24.dp)).padding(18.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                QrCodeCanvas(current.text, Modifier.size(260.dp))
+            }
+            Spacer(Modifier.height(16.dp))
             Text(
-                text = current.payload.ip + ":" + current.payload.port,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth(),
+                text = TEXT_QR_INSTRUCTION,
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.onSurface,
                 textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
             )
+            Spacer(Modifier.height(16.dp))
+            Box(
+                modifier = Modifier.fillMaxWidth()
+                    .background(colors.surfaceVariant.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .border(BorderStroke(1.5.dp, colors.primary), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = TEXT_QR_SAME_WIFI,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.onSurface,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
         } else {
             Text(
                 text = error ?: "Генерация QR-кода…",

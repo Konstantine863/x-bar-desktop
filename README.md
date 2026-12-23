@@ -4,12 +4,12 @@
 ![Linux x86_64](https://img.shields.io/badge/Linux-x86__64-FCC624?logo=linux&logoColor=black)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Compose%20Desktop-Material%203-4285F4)
-![Version](https://img.shields.io/badge/version-1.2.6-A78BFA)
+![Version](https://img.shields.io/badge/version-1.2.7-A78BFA)
 [![CI](https://github.com/Konstantine863/x-bar-desktop/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Konstantine863/x-bar-desktop/actions/workflows/ci.yml)
 
 Клиент доступа к сети через Xray для Windows и Linux: одна подписка, один провайдер, общий интерфейс на Compose Desktop.
 Порт Android-клиента [X-BAR](https://github.com/Konstantine863/x-bar) на нативный десктопный стек.
-Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), релизы — [v1.2.6](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.6).
+Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), релизы — [v1.2.7](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.7).
 
 Скачать последнюю версию для Windows: [X-BAR-windows-setup.msi](https://github.com/Konstantine863/x-bar-desktop/releases/latest/download/X-BAR-windows-setup.msi).
 
@@ -63,7 +63,7 @@
 | UI | Compose Multiplatform Desktop 1.7.3 (Material 3) |
 | JDK | 21 (Gradle toolchain) |
 | Сборка | Gradle wrapper 9.6.0 |
-| Артефакты | MSI + Windows zip; Linux deb + tar.gz; `packageName` — `X-BAR` для Windows и `x-bar` для Linux; версия 1.2.6 |
+| Артефакты | MSI + Windows zip; Linux deb + tar.gz; `packageName` — `X-BAR` для Windows и `x-bar` для Linux; версия 1.2.7 |
 | Ядро | Xray 26.11.9: `core/xray.exe` + `core/wintun.dll` (Windows), `core/linux/xray` x86_64 (Linux) |
 
 ## Структура
@@ -97,8 +97,8 @@ Windows:
 ```powershell
 .\gradlew.bat run                  # запуск окна из исходников
 .\gradlew.bat createDistributable  # портативная сборка: build/compose/binaries/main/app/X-BAR
-.\gradlew.bat packageMsi           # MSI: build/compose/binaries/main/msi/X-BAR-1.2.6.msi
-.\gradlew.bat portableZip          # zip: dist/X-BAR-1.2.6-win-x64-portable.zip
+.\gradlew.bat packageMsi           # MSI: build/compose/binaries/main/msi/X-BAR-1.2.7.msi
+.\gradlew.bat portableZip          # zip: dist/X-BAR-1.2.7-win-x64-portable.zip
 .\gradlew.bat test                 # модульные тесты (JUnit 5)
 ```
 
@@ -107,8 +107,8 @@ Linux (Ubuntu 22.04/24.04, JDK 21 с `jpackage`):
 ```bash
 ./gradlew run                        # запуск окна из исходников
 ./gradlew createDistributable        # app image: build/compose/binaries/main/app/x-bar
-./gradlew packageDeb                 # deb: build/compose/binaries/main/deb/x-bar_1.2.6_amd64.deb
-./gradlew linuxPortable              # tar.gz: build/compose/binaries/main/X-BAR-1.2.6-linux-x64-portable.tar.gz
+./gradlew packageDeb                 # deb: build/compose/binaries/main/deb/x-bar_1.2.7_amd64.deb
+./gradlew linuxPortable              # tar.gz: build/compose/binaries/main/X-BAR-1.2.7-linux-x64-portable.tar.gz
 xvfb-run -a ./gradlew test           # тесты с виртуальным дисплеем
 ```
 
@@ -141,7 +141,7 @@ xvfb-run -a ./gradlew test           # тесты с виртуальным ди
 ### deb
 
 ```bash
-sudo apt install ./x-bar_1.2.6_amd64.deb
+sudo apt install ./x-bar_1.2.7_amd64.deb
 x-bar
 ```
 
@@ -158,7 +158,7 @@ x-bar
 ### Портативный tar.gz
 
 ```bash
-tar -xzf X-BAR-1.2.6-linux-x64-portable.tar.gz -C "$HOME/Applications"
+tar -xzf X-BAR-1.2.7-linux-x64-portable.tar.gz -C "$HOME/Applications"
 "$HOME/Applications/X-BAR/bin/x-bar"
 ```
 
@@ -221,10 +221,10 @@ x-bar cli help                 # справка
 
 | Файл | Что внутри |
 | --- | --- |
-| `X-BAR-1.2.6.msi` | установщик Windows, ставит в `Program Files\X-BAR` вместе с рантаймом JRE 21 |
-| `X-BAR-1.2.6-win-x64-portable.zip` | портативная Windows-сборка: распаковать и запустить `X-BAR\X-BAR.exe` |
-| `x-bar_1.2.6_amd64.deb` | Linux-установщик в `/opt/x-bar`, ярлык и postinst с capabilities; `core/xray` исполняемый (0755), зависимости `pkexec | policykit-1, libcap2-bin` |
-| `X-BAR-1.2.6-linux-x64-portable.tar.gz` | портативная Linux-сборка: распаковать и запустить `X-BAR/bin/x-bar` |
+| `X-BAR-1.2.7.msi` | установщик Windows, ставит в `Program Files\X-BAR` вместе с рантаймом JRE 21 |
+| `X-BAR-1.2.7-win-x64-portable.zip` | портативная Windows-сборка: распаковать и запустить `X-BAR\X-BAR.exe` |
+| `x-bar_1.2.7_amd64.deb` | Linux-установщик в `/opt/x-bar`, ярлык и postinst с capabilities; `core/xray` исполняемый (0755), зависимости `pkexec | policykit-1, libcap2-bin` |
+| `X-BAR-1.2.7-linux-x64-portable.tar.gz` | портативная Linux-сборка: распаковать и запустить `X-BAR/bin/x-bar` |
 | `SHA256SUMS.txt` | SHA-256 всех четырёх пакетов, формат `<hash>  <file>` |
 
 Проверка скачанного пакета: `sha256sum -c SHA256SUMS.txt` (Windows — `Get-FileHash`).
@@ -233,6 +233,7 @@ x-bar cli help                 # справка
 
 | Версия | Что изменилось |
 | --- | --- |
+| [v1.2.7](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.7) | экран «Передача подписки» приведён к образцу: заголовок и подзаголовок по центру, данные IP/порт/токен отдельными строками, подпись «QR-код для сканирования:», белая карточка с увеличенным QR, инструкция для телефона-отправителя и плашка «Оба устройства должны быть подключены к одной сети Wi-Fi»; стрелка «Назад» сохранена |
 | [v1.2.6](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.6) | передача подписки с телефона по QR на ПК (временный TCP-сервер: случайный порт, одноразовый 256-битный токен, срок 15 минут, таймаут 5 с, лимиты 64 КБ и 48 КБ, только http/https) и пункт «Поделиться подпиской» с сохранением в JSON-файл без «По QR-коду»; цвет и размер шрифта из настроек применяются к меню трея и выпадающему меню провайдера; «Прокси для приложений» переведён на два списка «Через VPN»/«Напрямую» с приоритетом списка VPN, миграцией старых профилей и параметров подписки |
 | [v1.2.5](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.5) | групповой пинг через прокси: выборка до 4 узлов группы замеряется одним временным Xray (у каждого узла свой SOCKS-порт), для `proxy-head`/`proxy-get` — HTTP HEAD/GET (GET читает тело), две попытки режима Double идут параллельно; URL проверки и таймаут пинга (5–30 с) из параметров подписки (`check-url-via-proxy`, `proxy-ping-timeout`), замер группы ограничен 5 с |
 | [v1.2.4](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.4) | настройка «Сворачивать в трей» (кнопка закрытия прячет окно в трей); цвет шрифта настроек применяется к меню трея и экрану серверов; чётче текст меню трея (градационное сглаживание вместо LCD-AA); внешний IP запрашивается параллельно с таймаутом 10 с; групповой пинг идёт параллельно (до 8 групп одновременно) |
