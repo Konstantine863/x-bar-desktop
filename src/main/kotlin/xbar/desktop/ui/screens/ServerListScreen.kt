@@ -111,6 +111,9 @@ import xbar.desktop.ui.components.stripFlagEmoji
 import xbar.desktop.ui.components.StarfieldBackground
 import xbar.desktop.ui.theme.mainTextColor
 import xbar.desktop.ui.theme.menuTextColor
+import xbar.desktop.ui.theme.LocalDefaultTextColor
+import xbar.desktop.ui.theme.textColorOf
+import xbar.desktop.ui.theme.withTextColor
 import xbar.desktop.ui.theme.settingsTheme
 import java.awt.Toolkit
 import java.awt.datatransfer.DataFlavor
@@ -243,7 +246,10 @@ fun ServerListScreen(
     onOpenSettings: () -> Unit,
 ) {
     val settings = model.settings
-    val colors = MaterialTheme.colorScheme
+    val screenTextColor = textColorOf(settings.textColorMain?.toLongOrNull(16))
+        ?: LocalDefaultTextColor.current
+        ?: MaterialTheme.colorScheme.onSurface
+    val colors = withTextColor(MaterialTheme.colorScheme, screenTextColor)
     val scope = rememberCoroutineScope()
 
     // Раскрытие карточек: явный выбор пользователя поверх ключей подписки и collapse_providers.
@@ -305,6 +311,7 @@ fun ServerListScreen(
         }
     }
 
+    MaterialTheme(colorScheme = colors) {
     Box(Modifier.fillMaxSize()) {
         StarfieldBackground(settingsTheme(settings), Modifier.fillMaxSize())
         Scaffold(
@@ -493,6 +500,7 @@ fun ServerListScreen(
                 onDismiss = { showTunElevation = false },
             )
         }
+    }
     }
 }
 

@@ -14,6 +14,8 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
@@ -59,7 +61,7 @@ private const val WATCHDOG_IDLE_MS = 30_000L
 private const val WATCHDOG_MAX_RESTARTS = 3
 
 /** Пинг всех групп: общий бюджет последовательного прохода и добор по TCP (Android ServerListScreen). */
-private const val PING_SERIAL_BUDGET_MS = 9_000L
+    private const val PING_BUDGET_MS = 9_000L
 private const val PING_RETRY_MS = 1_500L
 
 /** Автообновление подписок: как часто проверять истёкшие интервалы. */
@@ -591,9 +593,9 @@ class AppModel(initial: Profile = Profiles.load()) {
     // ------------------------------------------------------------ пинг
 
     /**
-     * Пинг групп в порядке списка, как в Android (ServerListScreen.pingProvider):
-     * представитель группы — её первый узел, замеры идут по очереди, цифры появляются
-     * по мере готовности; не успевшие за 9 с группы добираются TCP-замером (1,5 с).
+     * Пинг групп: представитель группы — её первый узел, замеры идут параллельно
+     * (не больше 8 одновременно), цифры появляются по мере готовности; не успевшие
+     * за 9 с группы добираются TCP-замером (1,5 с).
      */
     fun pingAll(providerId: String? = null) {
         if (pingInProgress) return
@@ -616,13 +618,20 @@ class AppModel(initial: Profile = Profiles.load()) {
             representatives.forEach { (_, server) -> pingResults.remove(server.id) }
             AppLog.i(TAG, "[PING] групп=" + representatives.size + ", туннель поднят=" + useTunnel)
             try {
-                withTimeoutOrNull(PING_SERIAL_BUDGET_MS) {
-                    for ((provider, server) in representatives) {
-                        val value = runCatching {
-                            xbar.desktop.core.PingService.ping(server, pingSettingsFor(provider), useTunnel)
-                        }.getOrNull()
-                        results[server.id] = value
-                        if (value != null) pingResults[server.id] = value
+                withTimeoutOrNull(PING_BUDGET_MS) {
+                    val gate = Semaphore(8)
+                    coroutineScope {
+                        representatives.forEach { (provider, server) ->
+                            launch {
+                                gate.withPermit {
+                                    val value = runCatching {
+                                        xbar.desktop.core.PingService.ping(server, pingSettingsFor(provider), useTunnel)
+                                    }.getOrNull()
+                                    results[server.id] = value
+                                    if (value != null) pingResults[server.id] = value
+                                }
+                            }
+                        }
                     }
                 }
                 val missing = representatives.filter { results[it.second.id] == null }

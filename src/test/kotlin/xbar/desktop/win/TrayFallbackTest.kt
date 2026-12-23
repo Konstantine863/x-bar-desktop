@@ -43,5 +43,6 @@ class TrayFallbackTest {
     fun closeHidesWithTrayAndExitsWithout() {
         assertEquals(TrayApp.CloseAction.HIDE, TrayApp.closeAction(trayAvailable = true))
         assertEquals(TrayApp.CloseAction.EXIT, TrayApp.closeAction(trayAvailable = false))
+        assertEquals(TrayApp.CloseAction.EXIT, TrayApp.closeAction(trayAvailable = true, closeToTray = false))
     }
 }

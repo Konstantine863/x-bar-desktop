@@ -18,8 +18,8 @@ object TrayApp {
     enum class CloseAction { HIDE, EXIT }
 
     /** Без значка скрытое окно оставило бы процесс без окна и без способа вернуть его — выходим. */
-    fun closeAction(trayAvailable: Boolean): CloseAction =
-        if (trayAvailable) CloseAction.HIDE else CloseAction.EXIT
+    fun closeAction(trayAvailable: Boolean, closeToTray: Boolean = true): CloseAction =
+        if (trayAvailable && closeToTray) CloseAction.HIDE else CloseAction.EXIT
 
     private var icon: TrayIcon? = null
 

@@ -22,6 +22,14 @@ class ProfileStoreTest {
         assertEquals("Фиолетовый", profile.settings.theme)
         assertTrue(profile.providers.isEmpty())
         assertTrue(profile.servers.isEmpty())
+        assertTrue(profile.settings.closeToTray)
+    }
+
+    @Test
+    fun closeToTraySettingIsSaved() {
+        val file = tempFile()
+        Profiles.save(Profiles.load(file).copy(settings = Settings(closeToTray = false)), file)
+        assertFalse(Profiles.load(file).settings.closeToTray)
     }
 
     @Test
