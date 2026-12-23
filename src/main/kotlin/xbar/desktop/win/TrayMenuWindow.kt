@@ -22,6 +22,7 @@ import javax.swing.JPanel
 import javax.swing.JWindow
 import javax.swing.SwingUtilities
 import javax.swing.border.EmptyBorder
+import kotlin.math.roundToInt
 
 /**
  * Пункт меню трея. Нативное AWT-меню нельзя оформить, поэтому пункты рисуем сами.
@@ -36,6 +37,12 @@ data class TrayMenuItem(
     val header: Boolean = false,
     val separatorBefore: Boolean = false,
     val onClick: () -> Unit = {},
+)
+
+/** Оформление меню трея из настроек: цвет текста (ARGB) и масштаб шрифта. */
+data class TrayMenuStyle(
+    val textColor: Int? = null,
+    val fontScale: Float = 1f,
 )
 
 /** Всплывающее меню трея в палитре приложения: своё окно вместо нативного PopupMenu. */
@@ -60,14 +67,35 @@ object TrayMenuWindow {
 
     private val bg = Color(0x1B1725)
     private val borderColor = Color(0x3C3450)
-    private val textMain = Color(0xECE8F6)
-    private val textMuted = Color(0x9A93AC)
-    private val textDisabled = Color(0x6E6680)
+    private val defaultTextMain = Color(0xECE8F6)
+    private val defaultTextMuted = Color(0x9A93AC)
+    private val defaultTextDisabled = Color(0x6E6680)
     private val textDanger = Color(0xF87171)
     private val hover = Color(0x2B2340)
 
-    private val rowFont = Font("Segoe UI", Font.PLAIN, 13)
-    private val headerFont = Font("Segoe UI", Font.BOLD, 11)
+    private class Metrics(style: TrayMenuStyle) {
+        val scale = style.fontScale.coerceIn(0.8f, 1.5f)
+        val rowFont = Font("Segoe UI", Font.PLAIN, (13 * scale).roundToInt().coerceAtLeast(9))
+        val headerFont = Font("Segoe UI", Font.BOLD, (11 * scale).roundToInt().coerceAtLeast(8))
+        val rowH = (ROW_H * scale).roundToInt()
+        val headerH = (HEADER_H * scale).roundToInt()
+        val sepH = (SEP_H * scale).roundToInt()
+        val inset = (INSET * scale).roundToInt()
+        val gutter = (GUTTER * scale).roundToInt()
+        val textMain = style.textColor?.let { Color(it, true) } ?: defaultTextMain
+        val textMuted = style.textColor?.let { mix(it, 0.72f) } ?: defaultTextMuted
+        val textDisabled = style.textColor?.let { mix(it, 0.42f) } ?: defaultTextDisabled
+
+        private fun mix(argb: Int, factor: Float): Color {
+            val base = Color(argb, true)
+            return Color(
+                (bg.red + (base.red - bg.red) * factor).roundToInt().coerceIn(0, 255),
+                (bg.green + (base.green - bg.green) * factor).roundToInt().coerceIn(0, 255),
+                (bg.blue + (base.blue - bg.blue) * factor).roundToInt().coerceIn(0, 255),
+                255,
+            )
+        }
+    }
 
     private var window: JWindow? = null
 
@@ -76,12 +104,18 @@ object TrayMenuWindow {
         window = null
     }
 
-    fun show(anchorX: Int, anchorY: Int, items: List<TrayMenuItem>) {
+    fun show(
+        anchorX: Int,
+        anchorY: Int,
+        items: List<TrayMenuItem>,
+        style: TrayMenuStyle = TrayMenuStyle(),
+    ) {
         SwingUtilities.invokeLater {
             hide()
             if (items.isEmpty()) return@invokeLater
-            val contentWidth = measure(items)
-            val panel = MenuPanel(items, contentWidth) { item ->
+            val metrics = Metrics(style)
+            val contentWidth = measure(items, metrics)
+            val panel = MenuPanel(items, contentWidth, metrics) { item ->
                 hide()
                 item.onClick()
             }
@@ -123,30 +157,33 @@ object TrayMenuWindow {
     }
 
     /** Ширина содержимого без полей тени. */
-    private fun measure(items: List<TrayMenuItem>): Int {
+    private fun measure(items: List<TrayMenuItem>, metrics: Metrics): Int {
         val img = BufferedImage(1, 1, BufferedImage.TYPE_INT_ARGB)
         val g = img.createGraphics()
-        g.font = rowFont
+        g.font = metrics.rowFont
         val fm = g.getFontMetrics()
-        g.font = headerFont
+        g.font = metrics.headerFont
         val hfm = g.getFontMetrics()
-        val gutter = if (items.any { it.checkable }) GUTTER else 0
+        val gutter = if (items.any { it.checkable }) metrics.gutter else 0
         var w = 0
         for (item in items) {
             if (item.separatorBefore) continue
             w = if (item.header) {
                 maxOf(w, hfm.stringWidth(item.label) + (item.hint?.let { hfm.stringWidth(it) + 24 } ?: 0))
             } else {
-                maxOf(w, fm.stringWidth(item.label) + gutter + INSET * 2)
+                maxOf(w, fm.stringWidth(item.label) + gutter + metrics.inset * 2)
             }
         }
         g.dispose()
-        return (w + PAD * 2 + 8).coerceIn(180, 320)
+        val minWidth = (180 * metrics.scale).roundToInt()
+        val maxWidth = (320 * metrics.scale).roundToInt()
+        return (w + (PAD + 4) * 2).coerceIn(minWidth, maxWidth)
     }
 
     private class MenuPanel(
         items: List<TrayMenuItem>,
         private val contentWidth: Int,
+        private val metrics: Metrics,
         private val onPick: (TrayMenuItem) -> Unit,
     ) : JPanel() {
         private val gutter = items.any { it.checkable }
@@ -161,15 +198,15 @@ object TrayMenuWindow {
             var h = SHADOW * 2 + PAD * 2
             for (item in items) {
                 if (item.separatorBefore) {
-                    add(SeparatorRow(contentWidth))
-                    h += SEP_H
+                    add(SeparatorRow(contentWidth, metrics))
+                    h += metrics.sepH
                 }
                 if (item.header) {
-                    add(HeaderRow(item, contentWidth))
-                    h += HEADER_H
+                    add(HeaderRow(item, contentWidth, metrics))
+                    h += metrics.headerH
                 } else {
-                    add(Row(item, contentWidth, gutter, onPick))
-                    h += ROW_H
+                    add(Row(item, contentWidth, gutter, metrics, onPick))
+                    h += metrics.rowH
                 }
             }
             preferredHeight = h
@@ -194,11 +231,11 @@ object TrayMenuWindow {
         }
     }
 
-    private class SeparatorRow(width: Int) : JComponent() {
+    private class SeparatorRow(width: Int, private val metrics: Metrics) : JComponent() {
         init {
             isOpaque = false
-            preferredSize = Dimension(width, SEP_H)
-            maximumSize = Dimension(width, SEP_H)
+            preferredSize = Dimension(width, metrics.sepH)
+            maximumSize = Dimension(width, metrics.sepH)
             alignmentX = LEFT_ALIGNMENT
         }
 
@@ -207,30 +244,34 @@ object TrayMenuWindow {
             g2.crisp()
             g2.color = borderColor
             val y = height / 2
-            g2.drawLine(INSET, y, width - INSET - 1, y)
+            g2.drawLine(metrics.inset, y, width - metrics.inset - 1, y)
             g2.dispose()
         }
     }
 
-    private class HeaderRow(private val item: TrayMenuItem, width: Int) : JComponent() {
+    private class HeaderRow(
+        private val item: TrayMenuItem,
+        width: Int,
+        private val metrics: Metrics,
+    ) : JComponent() {
         init {
             isOpaque = false
-            preferredSize = Dimension(width, HEADER_H)
-            maximumSize = Dimension(width, HEADER_H)
+            preferredSize = Dimension(width, metrics.headerH)
+            maximumSize = Dimension(width, metrics.headerH)
             alignmentX = LEFT_ALIGNMENT
         }
 
         override fun paintComponent(g: Graphics) {
             val g2 = g.create() as Graphics2D
             g2.crisp()
-            g2.font = headerFont
+            g2.font = metrics.headerFont
             val fm = g2.fontMetrics
             val baseline = (height - fm.height) / 2 + fm.ascent
-            g2.color = textMain
-            g2.drawString(item.label, INSET, baseline)
+            g2.color = metrics.textMain
+            g2.drawString(item.label, metrics.inset, baseline)
             item.hint?.let {
-                g2.color = textMuted
-                g2.drawString(it, width - INSET - fm.stringWidth(it), baseline)
+                g2.color = metrics.textMuted
+                g2.drawString(it, width - metrics.inset - fm.stringWidth(it), baseline)
             }
             g2.dispose()
         }
@@ -240,14 +281,15 @@ object TrayMenuWindow {
         private val item: TrayMenuItem,
         width: Int,
         private val gutter: Boolean,
+        private val metrics: Metrics,
         private val onPick: (TrayMenuItem) -> Unit,
     ) : JComponent() {
         private var hovered = false
 
         init {
             isOpaque = false
-            preferredSize = Dimension(width, ROW_H)
-            maximumSize = Dimension(width, ROW_H)
+            preferredSize = Dimension(width, metrics.rowH)
+            maximumSize = Dimension(width, metrics.rowH)
             alignmentX = LEFT_ALIGNMENT
             cursor = if (item.enabled) {
                 Cursor.getPredefinedCursor(Cursor.HAND_CURSOR)
@@ -280,26 +322,26 @@ object TrayMenuWindow {
                 g2.color = hover
                 g2.fillRoundRect(2, 1, width - 5, height - 3, 10, 10)
             }
-            g2.font = rowFont
+            g2.font = metrics.rowFont
             val fm: FontMetrics = g2.fontMetrics
             val baseline = (height - fm.height) / 2 + fm.ascent
-            var x = INSET
+            var x = metrics.inset
             if (gutter) {
                 if (item.checkable && item.checked) {
-                    g2.color = textMain
+                    g2.color = metrics.textMain
                     g2.drawString("✓", x, baseline)
                 }
-                x += GUTTER
+                x += metrics.gutter
             }
             g2.color = when {
-                !item.enabled -> textDisabled
+                !item.enabled -> metrics.textDisabled
                 item.danger -> textDanger
-                else -> textMain
+                else -> metrics.textMain
             }
             g2.drawString(item.label, x, baseline)
             item.hint?.let {
-                g2.color = textMuted
-                g2.drawString(it, width - INSET - fm.stringWidth(it), baseline)
+                g2.color = metrics.textMuted
+                g2.drawString(it, width - metrics.inset - fm.stringWidth(it), baseline)
             }
             g2.dispose()
         }

@@ -66,9 +66,8 @@ fun Settings.toXraySettings(): XraySettings = XraySettings(
     muxXudp = muxXudp,
     muxQuic = muxQuic,
     lan = lan,
-    perAppMode = perAppMode,
-    perAppList = perAppList.toSet(),
-    perAppInvert = perAppInvert,
+    perAppVpnList = perAppVpnList.toSet(),
+    perAppDirectList = perAppDirectList.toSet(),
     socksAuth = socksAuth,
     socksUser = socksUser,
     socksPass = socksPassword,
@@ -106,9 +105,8 @@ object XrayConfig {
         val baseSettings = settings.toXraySettings()
         val perAppSettings = if (perAppPlan != null) {
             baseSettings.copy(
-                perAppMode = perAppPlan.mode,
-                perAppList = perAppPlan.list.toSet(),
-                perAppInvert = perAppPlan.invert,
+                perAppVpnList = perAppPlan.vpnList.toSet(),
+                perAppDirectList = perAppPlan.directList.toSet(),
             )
         } else {
             baseSettings
@@ -255,8 +253,8 @@ object XrayConfig {
     /**
      * Правила `process` по списку приложений. Ключи — имена процессов без .exe, как их
      * сопоставляет Xray ProcessNameMatcher; в прокси-режиме функция не вызывается.
-     * «Вкл»: отмеченные — через узел, остаток TUN напрямую. «Обход»: отмеченные — напрямую.
-     * Инверсия меняет ветки местами.
+     * «Через VPN»: отмеченные — через узел, остаток TUN напрямую; если список пуст,
+     * используется «Напрямую»: отмеченные — напрямую, остальной TUN — через узел.
      */
     private fun insertPerAppRules(
         rules: MutableList<JsonElement>,
@@ -264,16 +262,13 @@ object XrayConfig {
         balancerTag: String?,
         outbounds: List<JsonElement>,
     ) {
-        val mode = settings.perAppMode.lowercase()
-        if (mode != "on" && mode != "bypass") return
-        val list = settings.perAppList.filter { it.isNotBlank() }
-        val invert = settings.perAppInvert
-        val checkedGoesProxy = if (mode == "on") !invert else invert
-        if (list.isEmpty()) {
-            // «Вкл» без списка — весь TUN напрямую; «Обход» без списка — обычный туннель.
-            if (mode == "on" && !invert) rules.add(1, directTunRule())
-            return
-        }
+        val vpn = settings.perAppVpnList.filter { it.isNotBlank() }
+        val direct = settings.perAppDirectList.filter { it.isNotBlank() }
+        if (vpn.isEmpty() && direct.isEmpty()) return
+        // Приоритет у списка «Через VPN»: при двух заполненных списках он направляет
+        // отмеченные приложения через узел, остальное — напрямую.
+        val list = if (vpn.isNotEmpty()) vpn else direct
+        val checkedGoesProxy = vpn.isNotEmpty()
         val proxyTag = balancerTag ?: outbounds.mapNotNull { tagOf(it) }
             .firstOrNull { it != DIRECT_TAG && it != BLOCK_TAG && it != API_OUTBOUND }
         if (checkedGoesProxy && proxyTag == null) {
@@ -296,7 +291,8 @@ object XrayConfig {
         if (checkedGoesProxy) rules.add(2, directTunRule())
         AppLog.i(
             TAG,
-            "[PER-APP] режим=" + mode + ", инверсия=" + invert + ", приложений=" + list.size +
+            "[PER-APP] список=" + (if (checkedGoesProxy) "через VPN" else "напрямую") +
+                ", приложений=" + list.size +
                 (if (checkedGoesProxy) ", через " + target else ", напрямую") +
                 ", остальное " + (if (checkedGoesProxy) "напрямую" else "через узел")
         )

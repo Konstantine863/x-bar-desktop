@@ -521,10 +521,11 @@ private fun SettingsContent(
 
             Section("tunnel", "Настройки туннеля") {
                 SettingsCard {
-                    val perAppNote = when (settings.perAppMode) {
-                        "on" -> "Вкл · отмечено " + settings.perAppList.size
-                        "bypass" -> "Обход · отмечено " + settings.perAppList.size
-                        else -> "Выкл · все приложения"
+                    val perAppNote = if (settings.perAppVpnList.isEmpty() && settings.perAppDirectList.isEmpty()) {
+                        "Выкл · все приложения"
+                    } else {
+                        "Через VPN: " + settings.perAppVpnList.size +
+                            " · Напрямую: " + settings.perAppDirectList.size
                     }
                     SettingsNavigateRow(
                         title = "Маршрутизация",

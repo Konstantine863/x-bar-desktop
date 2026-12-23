@@ -132,9 +132,8 @@ class AppModel(initial: Profile = Profiles.load()) {
         profile = profile.copy(settings = next)
         persist()
         // «Прокси для приложений» живёт в конфиге ядра: на подключённом TUN пересобираем его сразу.
-        val perAppChanged = before.perAppMode != next.perAppMode ||
-            before.perAppInvert != next.perAppInvert ||
-            before.perAppList != next.perAppList
+        val perAppChanged = before.perAppVpnList != next.perAppVpnList ||
+            before.perAppDirectList != next.perAppDirectList
         if (perAppChanged && next.useTun && isConnected) {
             val server = activeServer
             if (server != null) {

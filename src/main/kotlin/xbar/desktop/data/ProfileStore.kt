@@ -4,6 +4,7 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -72,9 +73,10 @@ data class Settings(
     @SerialName("dns_doh") val dnsDoh: String = "https://dns.google/dns-query",
     val lan: Boolean = false,
     @SerialName("routing_ua") val routingUa: String = "chrome-android",
-    @SerialName("per_app_mode") val perAppMode: String = "off",
-    @SerialName("per_app_invert") val perAppInvert: Boolean = false,
-    @SerialName("per_app_list") val perAppList: List<String> = emptyList(),
+    /** Приложения, которые идут только через VPN (приоритетнее списка «Напрямую»). */
+    @SerialName("per_app_vpn_list") val perAppVpnList: List<String> = emptyList(),
+    /** Приложения, которые идут напрямую, остальные — через VPN. */
+    @SerialName("per_app_direct_list") val perAppDirectList: List<String> = emptyList(),
     /** Режим/список приложений трогали вручную — параметры подписки больше не перекрывают его. */
     @SerialName("per_app_chosen") val perAppChosen: Boolean = false,
     @SerialName("auto_start") val autoStart: Boolean = false,
@@ -118,7 +120,8 @@ data class Settings(
             fragmentPackets = if (FRAGMENT_PACKETS.matches(fragmentPackets)) fragmentPackets else d.fragmentPackets,
             fragmentLength = if (FRAGMENT_RANGE.matches(fragmentLength)) fragmentLength else d.fragmentLength,
             fragmentInterval = if (FRAGMENT_RANGE.matches(fragmentInterval)) fragmentInterval else d.fragmentInterval,
-            perAppMode = if (perAppMode in listOf("off", "on", "bypass")) perAppMode else d.perAppMode,
+            perAppVpnList = perAppVpnList.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+            perAppDirectList = perAppDirectList.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
             pingMode = if (pingMode in listOf("group", "server")) pingMode else d.pingMode,
             assistantModel = if (assistantModel in ASSISTANT_MODELS) assistantModel else d.assistantModel,
             // Профили, сохранённые до разделения репозиториев, указывали на Android-релизы.
@@ -201,12 +204,28 @@ object Profiles {
         val d = Settings()
         fun changed(key: String, value: Any?, default: Any?): Boolean =
             !raw.containsKey(key + "_explicit") && value != default
+        val legacyMode = runCatching { raw["per_app_mode"]?.jsonPrimitive?.content }
+            .getOrNull()?.trim()?.lowercase() ?: "off"
+        val legacyInvert = runCatching {
+            raw["per_app_invert"]?.jsonPrimitive?.content?.toBooleanStrictOrNull() ?: false
+        }.getOrDefault(false)
+        val legacyList = runCatching {
+            (raw["per_app_list"] as? JsonArray)?.mapNotNull {
+                runCatching { it.jsonPrimitive.content }.getOrNull()
+            } ?: emptyList()
+        }.getOrDefault(emptyList()).filter { it.isNotBlank() }
+        val hasNewLists = raw.containsKey("per_app_vpn_list") || raw.containsKey("per_app_direct_list")
+        val legacyGoesProxy = (legacyMode == "on" && !legacyInvert) ||
+            (legacyMode == "bypass" && legacyInvert)
+        val legacyValid = !hasNewLists && legacyMode in listOf("on", "bypass") && legacyList.isNotEmpty()
         return copy(
             sortTypeExplicit = sortTypeExplicit || changed("sort_type", sortType, d.sortType),
             pingMethodExplicit = pingMethodExplicit || changed("ping_method", pingMethod, d.pingMethod),
             pingResultExplicit = pingResultExplicit || changed("ping_result", pingResult, d.pingResult),
+            perAppVpnList = if (perAppVpnList.isEmpty() && legacyValid && legacyGoesProxy) legacyList else perAppVpnList,
+            perAppDirectList = if (perAppDirectList.isEmpty() && legacyValid && !legacyGoesProxy) legacyList else perAppDirectList,
             perAppChosen = perAppChosen || (!raw.containsKey("per_app_chosen") &&
-                (perAppMode != d.perAppMode || perAppInvert != d.perAppInvert || perAppList.isNotEmpty())),
+                (legacyMode != "off" || legacyInvert || legacyList.isNotEmpty())),
         )
     }
 

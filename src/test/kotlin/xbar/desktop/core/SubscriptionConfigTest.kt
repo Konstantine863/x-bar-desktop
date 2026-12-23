@@ -75,7 +75,7 @@ class SubscriptionConfigTest {
             Managed.PER_APP_MODE to "on",
             Managed.PER_APP_LIST to "chrome,telegram",
         ))
-        val rule = rules(build(provider, Settings(perAppMode = "off"), tun = true))
+        val rule = rules(build(provider, Settings(), tun = true))
             .firstOrNull { it["process"] != null }
         assertNotNull(rule)
         val keys = (rule!!.getValue("process") as JsonArray).map { it.jsonPrimitive.content }
@@ -88,7 +88,7 @@ class SubscriptionConfigTest {
             Managed.PER_APP_MODE to "on",
             Managed.PER_APP_LIST to "chrome",
         ))
-        val settings = Settings(perAppMode = "on", perAppList = listOf("firefox"), perAppChosen = true)
+        val settings = Settings(perAppVpnList = listOf("firefox"), perAppChosen = true)
         val rule = rules(build(provider, settings, tun = true)).firstOrNull { it["process"] != null }
         val keys = (requireNotNull(rule).getValue("process") as JsonArray).map { it.jsonPrimitive.content }
         assertEquals(listOf("firefox"), keys)
@@ -100,7 +100,7 @@ class SubscriptionConfigTest {
             Managed.EXCLUDE_LOCAL to "1",
             Managed.EXCLUDE_ROUTES to "192.168.50.0/24, fd00::/8, 10.9.9.9/33, мусор",
         ))
-        val built = rules(build(provider, Settings(perAppMode = "off", perAppChosen = true), tun = true))
+        val built = rules(build(provider, Settings(perAppChosen = true), tun = true))
         val ipRule = built.firstOrNull { it["ip"] != null && it["outboundTag"]?.jsonPrimitive?.content == "direct" }
         assertNotNull(ipRule)
         val cidrs = (ipRule!!.getValue("ip") as JsonArray).map { it.jsonPrimitive.content }

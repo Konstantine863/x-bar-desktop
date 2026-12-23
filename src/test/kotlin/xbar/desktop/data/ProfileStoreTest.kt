@@ -102,8 +102,32 @@ class ProfileStoreTest {
         assertTrue(settings.sortTypeExplicit)
         assertEquals("icon", settings.pingResult)
         assertTrue(settings.pingResultExplicit)
+        assertEquals(listOf("chrome"), settings.perAppVpnList)
+        assertEquals(emptyList<String>(), settings.perAppDirectList)
         assertTrue(settings.perAppChosen)
         assertFalse(settings.pingMethodExplicit)
+    }
+
+    @Test
+    fun legacyPerAppModeMigratesIntoTwoLists() {
+        val bypass = tempFile()
+        Files.writeString(
+            bypass,
+            """{"version":1,"settings":{"per_app_mode":"bypass","per_app_list":["firefox"]},"providers":[],"servers":[]}""",
+        )
+        val directSettings = Profiles.load(bypass).settings
+        assertEquals(emptyList<String>(), directSettings.perAppVpnList)
+        assertEquals(listOf("firefox"), directSettings.perAppDirectList)
+        assertTrue(directSettings.perAppChosen)
+
+        val inverted = tempFile()
+        Files.writeString(
+            inverted,
+            """{"version":1,"settings":{"per_app_mode":"bypass","per_app_invert":true,"per_app_list":["firefox"]},"providers":[],"servers":[]}""",
+        )
+        val vpnSettings = Profiles.load(inverted).settings
+        assertEquals(listOf("firefox"), vpnSettings.perAppVpnList)
+        assertEquals(emptyList<String>(), vpnSettings.perAppDirectList)
     }
 
     @Test

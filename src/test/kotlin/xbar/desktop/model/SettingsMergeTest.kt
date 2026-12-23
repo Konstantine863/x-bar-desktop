@@ -79,9 +79,8 @@ class SettingsMergeTest {
                 Managed.PER_APP_LIST to "chrome, telegram; chrome",
             ),
         )
-        assertEquals("on", plan?.mode)
-        assertEquals(listOf("chrome", "telegram"), plan?.list)
-        assertEquals(false, plan?.invert)
+        assertEquals(listOf("chrome", "telegram"), plan?.vpnList)
+        assertEquals(emptyList<String>(), plan?.directList)
     }
 
     @Test
@@ -93,8 +92,8 @@ class SettingsMergeTest {
                 Managed.PER_APP_BYPASS to "1",
             ),
         )
-        assertEquals("bypass", plan?.mode)
-        assertEquals(true, plan?.invert)
+        assertEquals(listOf("firefox"), plan?.vpnList)
+        assertEquals(emptyList<String>(), plan?.directList)
     }
 
     @Test
@@ -134,9 +133,8 @@ class SettingsMergeTest {
         assertFalse(next.collapseProviders)
         assertTrue(next.collapseProvidersExplicit)
         assertTrue(next.pingOnOpen)
-        assertEquals("on", next.perAppMode)
-        assertEquals(listOf("chrome", "telegram"), next.perAppList)
-        assertTrue(next.perAppInvert)
+        assertEquals(emptyList<String>(), next.perAppVpnList)
+        assertEquals(listOf("chrome", "telegram"), next.perAppDirectList)
         assertTrue(next.perAppChosen)
         assertEquals(30, next.autoUpdateMinutes)
     }
