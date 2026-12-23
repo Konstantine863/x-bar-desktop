@@ -46,7 +46,9 @@ object TrayMenuWindow {
     /** Чёткий текст без «мыла» на масштабированных экранах. */
     private fun Graphics2D.crisp() {
         setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON)
-        setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_LCD_HRGB)
+        // На прозрачном JWindow субпиксельный LCD-AA даёт цветные каймы и «мыло»;
+        // обычное градационное сглаживание на Windows-масштабировании остаётся чётким.
+        setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_ON)
         setRenderingHint(RenderingHints.KEY_STROKE_CONTROL, RenderingHints.VALUE_STROKE_PURE)
         setRenderingHint(RenderingHints.KEY_FRACTIONALMETRICS, RenderingHints.VALUE_FRACTIONALMETRICS_OFF)
     }

@@ -4,12 +4,12 @@
 ![Linux x86_64](https://img.shields.io/badge/Linux-x86__64-FCC624?logo=linux&logoColor=black)
 ![Kotlin](https://img.shields.io/badge/Kotlin-2.1-7F52FF?logo=kotlin&logoColor=white)
 ![Compose](https://img.shields.io/badge/Compose%20Desktop-Material%203-4285F4)
-![Version](https://img.shields.io/badge/version-1.2.3-A78BFA)
+![Version](https://img.shields.io/badge/version-1.2.4-A78BFA)
 [![CI](https://github.com/Konstantine863/x-bar-desktop/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Konstantine863/x-bar-desktop/actions/workflows/ci.yml)
 
 Клиент доступа к сети через Xray для Windows и Linux: одна подписка, один провайдер, общий интерфейс на Compose Desktop.
 Порт Android-клиента [X-BAR](https://github.com/Konstantine863/x-bar) на нативный десктопный стек.
-Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), релизы — [v1.2.3](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.3).
+Репозиторий: [Konstantine863/x-bar-desktop](https://github.com/Konstantine863/x-bar-desktop), релизы — [v1.2.4](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.4).
 
 Скачать последнюю версию для Windows: [X-BAR-windows-setup.msi](https://github.com/Konstantine863/x-bar-desktop/releases/latest/download/X-BAR-windows-setup.msi).
 
@@ -62,7 +62,7 @@
 | UI | Compose Multiplatform Desktop 1.7.3 (Material 3) |
 | JDK | 21 (Gradle toolchain) |
 | Сборка | Gradle wrapper 9.6.0 |
-| Артефакты | MSI + Windows zip; Linux deb + tar.gz; `packageName` — `X-BAR` для Windows и `x-bar` для Linux; версия 1.2.3 |
+| Артефакты | MSI + Windows zip; Linux deb + tar.gz; `packageName` — `X-BAR` для Windows и `x-bar` для Linux; версия 1.2.4 |
 | Ядро | Xray 26.11.9: `core/xray.exe` + `core/wintun.dll` (Windows), `core/linux/xray` x86_64 (Linux) |
 
 ## Структура
@@ -96,8 +96,8 @@ Windows:
 ```powershell
 .\gradlew.bat run                  # запуск окна из исходников
 .\gradlew.bat createDistributable  # портативная сборка: build/compose/binaries/main/app/X-BAR
-.\gradlew.bat packageMsi           # MSI: build/compose/binaries/main/msi/X-BAR-1.2.3.msi
-.\gradlew.bat portableZip          # zip: dist/X-BAR-1.2.3-win-x64-portable.zip
+.\gradlew.bat packageMsi           # MSI: build/compose/binaries/main/msi/X-BAR-1.2.4.msi
+.\gradlew.bat portableZip          # zip: dist/X-BAR-1.2.4-win-x64-portable.zip
 .\gradlew.bat test                 # модульные тесты (JUnit 5)
 ```
 
@@ -106,8 +106,8 @@ Linux (Ubuntu 22.04/24.04, JDK 21 с `jpackage`):
 ```bash
 ./gradlew run                        # запуск окна из исходников
 ./gradlew createDistributable        # app image: build/compose/binaries/main/app/x-bar
-./gradlew packageDeb                 # deb: build/compose/binaries/main/deb/x-bar_1.2.3_amd64.deb
-./gradlew linuxPortable              # tar.gz: build/compose/binaries/main/X-BAR-1.2.3-linux-x64-portable.tar.gz
+./gradlew packageDeb                 # deb: build/compose/binaries/main/deb/x-bar_1.2.4_amd64.deb
+./gradlew linuxPortable              # tar.gz: build/compose/binaries/main/X-BAR-1.2.4-linux-x64-portable.tar.gz
 xvfb-run -a ./gradlew test           # тесты с виртуальным дисплеем
 ```
 
@@ -140,7 +140,7 @@ xvfb-run -a ./gradlew test           # тесты с виртуальным ди
 ### deb
 
 ```bash
-sudo apt install ./x-bar_1.2.3_amd64.deb
+sudo apt install ./x-bar_1.2.4_amd64.deb
 x-bar
 ```
 
@@ -157,7 +157,7 @@ x-bar
 ### Портативный tar.gz
 
 ```bash
-tar -xzf X-BAR-1.2.3-linux-x64-portable.tar.gz -C "$HOME/Applications"
+tar -xzf X-BAR-1.2.4-linux-x64-portable.tar.gz -C "$HOME/Applications"
 "$HOME/Applications/X-BAR/bin/x-bar"
 ```
 
@@ -220,10 +220,10 @@ x-bar cli help                 # справка
 
 | Файл | Что внутри |
 | --- | --- |
-| `X-BAR-1.2.3.msi` | установщик Windows, ставит в `Program Files\X-BAR` вместе с рантаймом JRE 21 |
-| `X-BAR-1.2.3-win-x64-portable.zip` | портативная Windows-сборка: распаковать и запустить `X-BAR\X-BAR.exe` |
-| `x-bar_1.2.3_amd64.deb` | Linux-установщик в `/opt/x-bar`, ярлык и postinst с capabilities; `core/xray` исполняемый (0755), зависимости `pkexec | policykit-1, libcap2-bin` |
-| `X-BAR-1.2.3-linux-x64-portable.tar.gz` | портативная Linux-сборка: распаковать и запустить `X-BAR/bin/x-bar` |
+| `X-BAR-1.2.4.msi` | установщик Windows, ставит в `Program Files\X-BAR` вместе с рантаймом JRE 21 |
+| `X-BAR-1.2.4-win-x64-portable.zip` | портативная Windows-сборка: распаковать и запустить `X-BAR\X-BAR.exe` |
+| `x-bar_1.2.4_amd64.deb` | Linux-установщик в `/opt/x-bar`, ярлык и postinst с capabilities; `core/xray` исполняемый (0755), зависимости `pkexec | policykit-1, libcap2-bin` |
+| `X-BAR-1.2.4-linux-x64-portable.tar.gz` | портативная Linux-сборка: распаковать и запустить `X-BAR/bin/x-bar` |
 | `SHA256SUMS.txt` | SHA-256 всех четырёх пакетов, формат `<hash>  <file>` |
 
 Проверка скачанного пакета: `sha256sum -c SHA256SUMS.txt` (Windows — `Get-FileHash`).
@@ -232,6 +232,7 @@ x-bar cli help                 # справка
 
 | Версия | Что изменилось |
 | --- | --- |
+| [v1.2.4](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.4) | настройка «Сворачивать в трей» (кнопка закрытия прячет окно в трей); цвет шрифта настроек применяется к меню трея и экрану серверов; чётче текст меню трея (градационное сглаживание вместо LCD-AA); внешний IP запрашивается параллельно с таймаутом 10 с; групповой пинг идёт параллельно (до 8 групп одновременно) |
 | [v1.2.3](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.3) | исправлена ошибка «локальный порт занят»: перед запуском ядра проверяются SOCKS/HTTP-порты и порт stats API, занятые порты заменяются свободными и сохраняются в профиль; при перехвате порта между проверкой и запуском — повторная попытка на других портах; тот же подбор в CLI |
 | [v1.2.2](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.2) | ссылка `xbar://import/<ссылка>` без параметра `url`; помощник: периоды журнала, отправка всех ошибок и всего лога, 8 моделей Qwen2.5 (включая Coder 0,5–7B) с вкладками «Рекомендуемые/Лёгкие/Тяжёлые», llama-server запускается с контекстом 8192 токенов, число потоков инференса (`-t`) — не больше половины ядер процессора (минимум 1), диагностика, отправляемая модели, ограничена 1200/6000 символами с явной пометкой усечения и приоритетом находок, вкладка «Скачанные», single-flight фоновых запросов с уведомлением трея и пунктом «Помощник» в меню трея, переключатель «Показывать процесс модели» в режиме разработчика; пункт «Лицензии» и `THIRD_PARTY_NOTICES.txt`; проверка обновлений при каждом запуске при включённом автообновлении; подписки: кнопка «Вставить» на всю ширину и вертикальные кнопки на всю ширину на экране добавления; объявление провайдера сохраняет переносы строк, каждая строка по центру; исправлена гонка блокировки единственного экземпляра после перезапуска с UAC (две копии не конфликтуют за локальные порты, при занятом порте понятное сообщение) |
 | [v1.2.1](https://github.com/Konstantine863/x-bar-desktop/releases/tag/v1.2.1) | исправлена регистрация ссылки `xbar://` в Windows: обработчик записывается через `.reg`, ссылка открывает X-BAR и передаётся уже запущенному экземпляру |

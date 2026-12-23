@@ -5,6 +5,7 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
+import androidx.compose.material3.ColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
@@ -16,6 +17,7 @@ import xbar.desktop.data.Settings
 /** Цвета текста главного экрана и меню: null = как в теме, иначе фиксированный цвет пресета. */
 val LocalTextColorMain = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
 val LocalTextColorMenu = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
+val LocalDefaultTextColor = androidx.compose.runtime.staticCompositionLocalOf<Color?> { null }
 
 /** 9 пресетов TextColorSelector эталона (null — «как в теме»). */
 val textColorPresets: List<Pair<String, Long?>> = listOf(
@@ -31,6 +33,16 @@ val textColorPresets: List<Pair<String, Long?>> = listOf(
 )
 
 fun textColorOf(argb: Long?): Color? = argb?.let { Color(it) }
+
+/** Пользовательский цвет шрифта: основной текст и подписи, фон не трогаем (как в Android Theme.kt). */
+internal fun withTextColor(scheme: ColorScheme, color: Color?): ColorScheme {
+    if (color == null) return scheme
+    return scheme.copy(
+        onBackground = color,
+        onSurface = color,
+        onSurfaceVariant = color.copy(alpha = 0.78f),
+    )
+}
 
 /** Цвет текста главного экрана: пресет «Цвет шрифта на главной странице» или цвет темы. */
 @Composable
@@ -67,7 +79,7 @@ fun settingsTheme(settings: Settings, systemDark: Boolean = isSystemInDarkTheme(
 @Composable
 fun XbarTheme(settings: Settings, content: @Composable () -> Unit) {
     val theme = settingsTheme(settings)
-    val scheme = if (settings.darkTheme || theme.isDark) {
+    val baseScheme = if (settings.darkTheme || theme.isDark) {
         darkColorScheme(
             primary = theme.primary,
             onPrimary = theme.onPrimary,
@@ -104,6 +116,7 @@ fun XbarTheme(settings: Settings, content: @Composable () -> Unit) {
             error = theme.error,
         )
     }
+    val scheme = withTextColor(baseScheme, textColorOf(settings.textColorMenu?.toLongOrNull(16)))
     val density = LocalDensity.current
     val scaled = remember(density, settings.fontScale) {
         Density(density.density, density.fontScale * settings.fontScale)
@@ -111,6 +124,7 @@ fun XbarTheme(settings: Settings, content: @Composable () -> Unit) {
     CompositionLocalProvider(
         LocalTextColorMain provides textColorOf(settings.textColorMain?.toLongOrNull(16)),
         LocalTextColorMenu provides textColorOf(settings.textColorMenu?.toLongOrNull(16)),
+        LocalDefaultTextColor provides baseScheme.onBackground,
     ) {
         MaterialTheme(colorScheme = scheme) {
             androidx.compose.runtime.CompositionLocalProvider(LocalDensity provides scaled) {

@@ -335,6 +335,12 @@ private fun SettingsContent(
                         note = "Оставить только строки подключений — подключение по нажатию на них",
                         checked = settings.hideConnectButton,
                     ) { checked -> model.updateSettings { s -> s.copy(hideConnectButton = checked) } }
+                    HorizontalDivider()
+                    SettingsSwitchRow(
+                        title = "Сворачивать в трей",
+                        note = "Кнопка закрытия окна прячет X-BAR в трей, не завершая приложение",
+                        checked = settings.closeToTray,
+                    ) { checked -> model.updateSettings { s -> s.copy(closeToTray = checked) } }
                 }
 
                 SettingsSectionTitle("Резервная копия")

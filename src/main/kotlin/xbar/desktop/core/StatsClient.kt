@@ -3,6 +3,9 @@ package xbar.desktop.core
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
@@ -194,36 +197,42 @@ class StatsClient(
     }
 
     /** IP только через SOCKS: иначе вернулся бы адрес провайдера, а не узла. */
-    private fun refreshExitIp() {
-        var lastError: Throwable? = null
-        for (url in IP_CHECK_URLS) {
-            try {
-                val response = SocksHttp.request(
-                    url,
-                    "GET",
-                    socksPort,
-                    socksUser,
-                    socksPass,
-                    IP_TIMEOUT_MS,
-                    IP_USER_AGENT,
-                    followRedirects = true,
-                )
-                val raw = response.body.trim()
-                val value = raw.takeIf { it.length in 7..15 && it.count { c -> c == '.' } == 3 }
-                    ?: IPV4_REGEX.find(raw)?.value
-                if (value != null) {
-                    ipFound = true
-                    AppLog.i(TAG, "[IP] внешний адрес: " + value + " (источник " + hostOf(url) + ")")
-                    onExitIp(value)
-                    return
-                }
-                AppLog.w(TAG, "[IP] " + hostOf(url) + ": ответ не похож на IP: " + raw.take(120))
-            } catch (t: Throwable) {
-                lastError = t
-                AppLog.w(TAG, "[IP] " + hostOf(url) + " через SOCKS: " + t.javaClass.simpleName + ": " + t.message)
-            }
+    private suspend fun refreshExitIp() {
+        // как в Android: эндпоинты опрашиваются параллельно, берётся первый валидный по порядку списка.
+        val answers = coroutineScope {
+            IP_CHECK_URLS.map { url -> async(Dispatchers.IO) { fetchExitIp(url) } }.awaitAll()
         }
-        AppLog.w(TAG, "[IP] не удалось получить внешний адрес: " + lastError?.javaClass?.simpleName + ": " + lastError?.message)
+        val found = answers.firstOrNull { it != null } ?: return
+        ipFound = true
+        AppLog.i(TAG, "[IP] внешний адрес: " + found.first + " (источник " + hostOf(found.second) + ")")
+        onExitIp(found.first)
+    }
+
+    private fun fetchExitIp(url: String): Pair<String, String>? {
+        return try {
+            val response = SocksHttp.request(
+                url,
+                "GET",
+                socksPort,
+                socksUser,
+                socksPass,
+                IP_TIMEOUT_MS,
+                IP_USER_AGENT,
+                followRedirects = true,
+            )
+            val raw = response.body.trim()
+            val value = raw.takeIf { it.length in 7..15 && it.count { c -> c == '.' } == 3 }
+                ?: IPV4_REGEX.find(raw)?.value
+            if (value != null) {
+                value to url
+            } else {
+                AppLog.w(TAG, "[IP] " + hostOf(url) + ": ответ не похож на IP: " + raw.take(120))
+                null
+            }
+        } catch (t: Throwable) {
+            AppLog.w(TAG, "[IP] " + hostOf(url) + " через SOCKS: " + t.javaClass.simpleName + ": " + t.message)
+            null
+        }
     }
 
     private fun hostOf(url: String): String = runCatching { URI(url).host }.getOrNull() ?: url
@@ -235,7 +244,7 @@ class StatsClient(
         private const val POLL_MS = 1_000L
         private const val CLI_TIMEOUT_MS = 3_000L
         private const val IP_REFRESH_MS = 300_000L
-        private const val IP_TIMEOUT_MS = 6_000
+        private const val IP_TIMEOUT_MS = 10_000
         private const val IP_USER_AGENT = "Xray/3.5.0"
         private const val FAIL_LOG_EVERY = 3
 

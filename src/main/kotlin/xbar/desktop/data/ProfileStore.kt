@@ -79,6 +79,8 @@ data class Settings(
     @SerialName("per_app_chosen") val perAppChosen: Boolean = false,
     @SerialName("auto_start") val autoStart: Boolean = false,
     val watchdog: Boolean = false,
+    /** Закрытие окна сворачивает приложение в трей, а не завершает процесс. */
+    @SerialName("close_to_tray") val closeToTray: Boolean = true,
     @SerialName("hide_connect_button") val hideConnectButton: Boolean = false,
     @SerialName("verbose_logging") val verboseLogging: Boolean = true,
     /** Срок хранения журнала, дней (как на Android: 1/3/7/14/30). */

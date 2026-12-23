@@ -187,7 +187,7 @@ private fun ApplicationScope.AppRoot(arguments: List<String>) {
     if (windowVisible) {
         Window(
             onCloseRequest = {
-                when (TrayApp.closeAction(TrayApp.available)) {
+                when (TrayApp.closeAction(TrayApp.available, model.settings.closeToTray)) {
                     // Трей есть — окно прячется, процесс живёт в значке (Windows-поведение сохранено).
                     TrayApp.CloseAction.HIDE -> windowVisible = false
                     // Трея нет — выход, иначе процесс остался бы без окна и без значка.
