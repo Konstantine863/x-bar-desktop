@@ -41,6 +41,8 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import xbar.desktop.core.SubscriptionQrShare
 import xbar.desktop.model.AppModel
+import xbar.desktop.ui.components.StarfieldBackground
+import xbar.desktop.ui.theme.settingsTheme
 import kotlin.math.min
 
 private const val TEXT_QR_TITLE = "Передача подписки"
@@ -100,9 +102,11 @@ fun QrShareScreen(model: AppModel, onBack: () -> Unit) {
         }
     }
 
-    Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
-    ) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        StarfieldBackground(settingsTheme(model.settings), Modifier.fillMaxSize())
+        Column(
+            modifier = Modifier.fillMaxSize().padding(horizontal = 20.dp).verticalScroll(rememberScrollState()),
+        ) {
         Box(modifier = Modifier.fillMaxWidth()) {
             IconButton(onClick = onBack, modifier = Modifier.align(Alignment.CenterStart)) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = colors.onSurface)
@@ -201,6 +205,7 @@ fun QrShareScreen(model: AppModel, onBack: () -> Unit) {
             }
         }
         Spacer(Modifier.height(20.dp))
+        }
     }
 }
 
