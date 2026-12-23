@@ -112,7 +112,7 @@ class StatsClient(
                 exe.toString(),
                 "api",
                 "statsquery",
-                "--server=" + SOCKS_HOST + ":" + XrayRunner.API_PORT,
+                "--server=" + SOCKS_HOST + ":" + XrayRunner.activeApiPort,
                 "-pattern",
                 OUTBOUND_PREFIX,
             ).start()

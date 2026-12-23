@@ -20,7 +20,6 @@ import xbar.desktop.model.SettingsMerge
 private const val TAG = "XrayConfigBuilder"
 
 // stats API ядра: dokodemo-door + сервис StatsService.
-private const val API_PORT = 10085
 private const val API_TAG = "api"
 private const val API_OUTBOUND = "api"
 private const val STATS_SERVICE = "StatsService"
@@ -95,6 +94,7 @@ object XrayConfig {
         socksAuthUser: String = "",
         socksAuthPassword: String = "",
         provider: Provider? = null,
+        apiPort: Int = XrayRunner.API_PORT,
     ): String {
         require(servers.isNotEmpty()) { "Нет узлов для конфига" }
         // Параметры «Прокси для приложений» из подписки действуют, пока пользователь не выбрал своё.
@@ -153,7 +153,7 @@ object XrayConfig {
         json = XrayCore.applySocksAuth(json, user, pass)
         // TUN — шаг 10 контракта: после локальных настроек и авторизации socks.
         if (useTun) json = withTun(json, xs, provider)
-        json = withStatsApi(json)
+        json = withStatsApi(json, apiPort)
         json = withLogLevel(json, settings.verboseLogging)
         AppLog.i(
             TAG,
@@ -352,7 +352,7 @@ object XrayConfig {
     }
 
     /** api-инбаунд + сервис StatsService: по нему ядро отдаёт счётчики трафика. */
-    private fun withStatsApi(json: String): String = try {
+    private fun withStatsApi(json: String, apiPort: Int): String = try {
         val root = Json.parseToJsonElement(json) as? JsonObject ?: return json
         val inbounds = (root["inbounds"] as? JsonArray)?.toMutableList() ?: mutableListOf()
         if (inbounds.none { tagOf(it) == API_TAG }) {
@@ -360,11 +360,17 @@ object XrayConfig {
                 buildJsonObject {
                     put("tag", API_TAG)
                     put("listen", "127.0.0.1")
-                    put("port", API_PORT)
+                    put("port", apiPort)
                     put("protocol", "dokodemo-door")
                     put("settings", buildJsonObject { put("address", "127.0.0.1") })
                 }
             )
+        } else {
+            // Порт API мог остаться в конфиге подписки — переносим его на выбранный свободный.
+            inbounds.replaceAll { item ->
+                val obj = item as? JsonObject
+                if (obj != null && tagOf(obj) == API_TAG) JsonObject(obj + ("port" to JsonPrimitive(apiPort))) else item
+            }
         }
         val outbounds = (root["outbounds"] as? JsonArray)?.toMutableList() ?: mutableListOf()
         ensureOutbound(outbounds, API_OUTBOUND) { buildJsonObject { put("tag", API_OUTBOUND); put("protocol", "freedom") } }

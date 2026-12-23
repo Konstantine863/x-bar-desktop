@@ -23,6 +23,8 @@ import java.net.URL
 import java.nio.file.Path
 import java.util.UUID
 import xbar.desktop.core.StatsClient
+import xbar.desktop.core.LocalPorts
+import xbar.desktop.core.PortSelection
 import xbar.desktop.core.SubscriptionManager
 import xbar.desktop.core.SubscriptionMetadata
 import xbar.desktop.core.toProvider
@@ -401,24 +403,53 @@ class AppModel(initial: Profile = Profiles.load()) {
     /** Сборка конфига, запуск ядра и системного прокси. false — состояние уже Error. */
     private suspend fun launchCore(server: Server): Boolean {
         val useTun = settings.useTun && withContext(Dispatchers.IO) { platform.tunAccess() } is TunAccess.Granted
-        val config = runCatching {
-            XrayConfig.buildConfig(
-                servers = groupServers(server),
-                settings = settings,
-                useTun = useTun,
-                provider = profile.providers.firstOrNull { it.id == server.providerId },
-            )
+        val needHttp = settings.systemProxy && !useTun
+        var selection = withContext(Dispatchers.IO) {
+            runCatching { LocalPorts.select(settings, needHttp) }
         }.getOrElse {
-            AppLog.e("Session", "Не удалось собрать конфиг", it)
+            AppLog.e("Session", "Не удалось подобрать локальный порт", it)
             setState(SessionState.Error, it.message)
             return false
         }
+        selection = adoptPorts(selection)
 
-        val started = runner.start(config)
-        if (started.isFailure) {
+        var attempt = 0
+        while (true) {
+            val config = runCatching {
+                XrayConfig.buildConfig(
+                    servers = groupServers(server),
+                    settings = selection.settings,
+                    useTun = useTun,
+                    provider = profile.providers.firstOrNull { it.id == server.providerId },
+                    apiPort = selection.apiPort,
+                )
+            }.getOrElse {
+                AppLog.e("Session", "Не удалось собрать конфиг", it)
+                setState(SessionState.Error, it.message)
+                return false
+            }
+
+            val started = runner.start(config, selection.apiPort)
+            if (started.isSuccess) break
             val error = started.exceptionOrNull()
-            AppLog.e("Session", "Ядро не запустилось", error)
             val raw = error?.message.orEmpty()
+            if (attempt == 0 && raw.contains("failed to listen TCP on")) {
+                val failed = setOf(selection.settings.socksPort, selection.settings.httpPort, selection.apiPort)
+                AppLog.w("Session", "Локальные порты заняты при запуске (" + failed.joinToString(", ") + ") — подбираем другие")
+                selection = withContext(Dispatchers.IO) {
+                    runCatching {
+                        LocalPorts.select(settings, needHttp) { port -> port !in failed && LocalPorts.canBind(port) }
+                    }
+                }.getOrElse {
+                    AppLog.e("Session", "Не удалось подобрать локальный порт", it)
+                    setState(SessionState.Error, it.message)
+                    return false
+                }
+                selection = adoptPorts(selection)
+                attempt++
+                continue
+            }
+            AppLog.e("Session", "Ядро не запустилось", error)
             val shown = if (raw.contains("failed to listen TCP on")) {
                 "Локальный порт занят другим процессом. Закройте другой X-BAR и повторите."
             } else {
@@ -463,6 +494,21 @@ class AppModel(initial: Profile = Profiles.load()) {
         if (settings.pingOnConnect) pingAll()
         scope.launch { checkUrlViaProxy(server) }
         return true
+    }
+
+    /** Если настроенные порты заняты, сохраняем свободные в профиль и сообщаем пользователю. */
+    private fun adoptPorts(selection: PortSelection): PortSelection {
+        if (!selection.changed) return selection
+        val before = settings
+        updateSettings { selection.settings }
+        AppLog.w(
+            "Session",
+            "Локальные порты " + before.socksPort + "/" + before.httpPort +
+                " заменены на " + selection.settings.socksPort + "/" + selection.settings.httpPort,
+        )
+        toast = "Локальный порт был занят — выбран свободный: SOCKS " +
+            selection.settings.socksPort + ", HTTP " + selection.settings.httpPort
+        return selection.copy(settings = settings)
     }
 
     /**
