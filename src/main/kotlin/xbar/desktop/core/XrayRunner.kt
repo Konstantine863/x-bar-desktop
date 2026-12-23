@@ -31,7 +31,7 @@ class XrayRunner {
      * Записывает конфиг и запускает ядро; ждёт готовности stats API до 5 с.
      * При ошибке частичный запуск снимается — процесс не остаётся висеть.
      */
-    suspend fun start(configJson: String): Result<Unit> = withContext(Dispatchers.IO) {
+    suspend fun start(configJson: String, apiPort: Int = API_PORT): Result<Unit> = withContext(Dispatchers.IO) {
         runCatching {
             val exe = Platforms.current.coreExecutable
             if (!Files.exists(exe)) throw IllegalStateException("Ядро не найдено: " + exe)
@@ -63,9 +63,10 @@ class XrayRunner {
                 throw IllegalStateException("Ядро не запустилось: " + t.message, t)
             }
             synchronized(lock) { process = started }
+            activeApiPort = apiPort
             pumpLines(started)
 
-            val apiOk = awaitReady(started)
+            val apiOk = awaitReady(started, apiPort)
             if (!apiOk) {
                 val text = errorText(started)
                 stopCore()
@@ -78,11 +79,11 @@ class XrayRunner {
     /** Остановка процесса и его дерева; ждём до 3000 мс, потом убиваем принудительно. */
     fun stop() = stopCore()
 
-    private suspend fun awaitReady(started: Process): Boolean {
+    private suspend fun awaitReady(started: Process, apiPort: Int): Boolean {
         val deadline = System.currentTimeMillis() + READY_TIMEOUT_MS
         while (System.currentTimeMillis() < deadline) {
             if (!started.isAlive) return false
-            if (apiResponds()) return true
+            if (apiResponds(apiPort)) return true
             delay(100)
         }
         if (!started.isAlive) return false
@@ -91,8 +92,8 @@ class XrayRunner {
         return true
     }
 
-    private fun apiResponds(): Boolean = try {
-        Socket().use { it.connect(InetSocketAddress(SOCKS_HOST, API_PORT), 300) }
+    private fun apiResponds(apiPort: Int): Boolean = try {
+        Socket().use { it.connect(InetSocketAddress(SOCKS_HOST, apiPort), 300) }
         true
     } catch (_: IOException) {
         false
@@ -171,6 +172,11 @@ class XrayRunner {
 
         /** Порт stats API ядра: по нему проверяем готовность, его же опрашивает StatsClient. */
         const val API_PORT = 10085
+
+        /** Фактический порт stats API текущего запуска (может отличаться от API_PORT). */
+        @Volatile
+        var activeApiPort: Int = API_PORT
+            private set
 
         /** Команда запуска ядра; list-форма нужна для путей с пробелами и для Linux (T014). */
         internal fun command(exe: Path, config: Path): List<String> =

@@ -74,4 +74,13 @@ class XrayConfigHttpInboundTest {
             "ожидался TUN inbound: " + inbounds.map { it["protocol"] },
         )
     }
+
+    @Test
+    fun customApiPortIsWrittenToStatsInbound() {
+        val inbounds = Json.parseToJsonElement(
+            XrayConfig.buildConfig(listOf(server()), Settings(), useTun = false, apiPort = 10099)
+        ).jsonObject["inbounds"]!!.jsonArray.map { it.jsonObject }
+        val api = inbounds.firstOrNull { it["tag"]?.jsonPrimitive?.content == "api" }
+        assertEquals(10099, assertNotNull(api)["port"]!!.jsonPrimitive.int)
+    }
 }

@@ -3,6 +3,7 @@ package xbar.desktop.cli
 import kotlinx.coroutines.runBlocking
 import xbar.desktop.core.XrayConfig
 import xbar.desktop.core.XrayRunner
+import xbar.desktop.core.LocalPorts
 import xbar.desktop.data.InstanceLock
 import xbar.desktop.data.Paths
 import xbar.desktop.data.Profile
@@ -53,7 +54,7 @@ internal fun connectServer(target: String, out: PrintStream, err: PrintStream): 
 }
 
 private fun startTunnel(server: Server, profile: Profile, out: PrintStream, err: PrintStream): Int {
-    val settings = profile.settings
+    var settings = profile.settings
     val platform = Platforms.current
     if (!InstanceLock.acquire()) {
         err.println(CLI_ALREADY_RUNNING)
@@ -93,13 +94,27 @@ private fun startTunnel(server: Server, profile: Profile, out: PrintStream, err:
             .filter { it.providerId == server.providerId && it.group == server.group }
             .ifEmpty { listOf(server) }
         val provider = profile.providers.firstOrNull { it.id == server.providerId }
+        val selection = runCatching {
+            LocalPorts.select(settings, needHttp = settings.systemProxy && !settings.useTun)
+        }.getOrElse {
+            err.println(it.message ?: "Не удалось подобрать локальный порт")
+            return 1
+        }
+        if (selection.changed) {
+            settings = selection.settings
+            runCatching { Profiles.save(profile.copy(settings = settings), Paths.settingsFile) }
+            out.println(
+                "Локальный порт был занят — выбран свободный: SOCKS " + settings.socksPort + ", HTTP " + settings.httpPort
+            )
+        }
         val config = XrayConfig.buildConfig(
             servers = groupServers,
             settings = settings,
             useTun = settings.useTun,
             provider = provider,
+            apiPort = selection.apiPort,
         )
-        val started = runBlocking { runner.start(config) }
+        val started = runBlocking { runner.start(config, selection.apiPort) }
         if (started.isFailure) {
             err.println(started.exceptionOrNull()?.message ?: "Ядро не запустилось")
             return 1
