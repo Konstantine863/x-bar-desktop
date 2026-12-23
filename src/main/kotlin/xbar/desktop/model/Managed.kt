@@ -30,6 +30,7 @@ object Managed {
     const val APP_AUTO_START = "app-auto-start"
     const val PING_TYPE = "ping-type"
     const val PING_RESULT = "ping-result"
+    const val PROXY_PING_TIMEOUT = "proxy-ping-timeout"
     const val MUX_ENABLE = "mux-enable"
     const val MUX_TCP = "mux-tcp-connections"
     const val MUX_QUIC = "mux-quic"
@@ -81,6 +82,7 @@ object Managed {
         SOCKS_AUTH_MODE,
         TUN_ENABLE,
         CHECK_URL,
+        PROXY_PING_TIMEOUT,
         INCLUDE_ALL,
         EXCLUDE_LOCAL,
         EXCLUDE_ROUTES,

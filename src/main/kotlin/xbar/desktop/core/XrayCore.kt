@@ -517,6 +517,46 @@ object XrayCore {
     }
 
     /**
+     * Временный конфиг группового пинга: по одному SOCKS-inbound на узел выборки,
+     * каждый inbound маршрутизируется в outbound своего узла.
+     */
+    fun buildPingConfig(nodes: List<Server>, ports: List<Int>): String {
+        require(nodes.isNotEmpty() && nodes.size == ports.size) { "Узлы и порты пинга должны совпадать" }
+        return buildJsonObject {
+            put("log", buildJsonObject { put("loglevel", "error") })
+            put("inbounds", buildJsonArray {
+                ports.forEachIndexed { index, port ->
+                    add(buildJsonObject {
+                        put("tag", "ping-in-$index")
+                        put("listen", "127.0.0.1")
+                        put("port", port)
+                        put("protocol", "socks")
+                        put("settings", buildJsonObject {
+                            put("auth", "noauth")
+                            put("udp", false)
+                            put("ip", "127.0.0.1")
+                        })
+                    })
+                }
+            })
+            put("outbounds", buildJsonArray {
+                nodes.forEachIndexed { index, node -> add(buildOutbound(node, "ping-out-$index")) }
+            })
+            put("routing", buildJsonObject {
+                put("rules", buildJsonArray {
+                    ports.indices.forEach { index ->
+                        add(buildJsonObject {
+                            put("type", "field")
+                            put("inboundTag", buildJsonArray { add("ping-in-$index") })
+                            put("outboundTag", "ping-out-$index")
+                        })
+                    }
+                })
+            })
+        }.toString()
+    }
+
+    /**
      * Короткое описание балансировки из конфига подписки — для лога и проверки каскада линий.
      */
     fun describePanelBalancing(raw: String): String = runCatching {
