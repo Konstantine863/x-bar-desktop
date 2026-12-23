@@ -2,7 +2,17 @@ package xbar.desktop.core
 
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import xbar.desktop.model.Server
 import xbar.desktop.ui.screens.formatBytes
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -73,5 +83,54 @@ class PingAndTrafficTest {
         assertEquals("icmp", PingService.normalizeMethod("ICMP"))
         assertEquals("tunnel", PingService.normalizeMethod("tunnel"))
         assertEquals("proxy-head", PingService.normalizeMethod("неизвестный"))
+    }
+
+    @Test
+    fun groupSampleIsEvenAndLimitedToFour() {
+        val servers = (1..8).map { Server(id = "n$it", name = "Node $it", address = "10.0.0.$it") }
+        assertEquals(servers.take(3), PingService.sampleServers(servers.take(3)))
+        val sample = PingService.sampleServers(servers)
+        assertEquals(4, sample.size)
+        assertEquals("n1", sample.first().id)
+        assertEquals("n8", sample.last().id)
+        assertEquals(sample.size, sample.distinctBy { it.id }.size)
+    }
+
+    @Test
+    fun groupPingConfigRoutesEachInboundToItsNode() {
+        val nodes = (1..3).map {
+            Server(id = "n$it", name = "Node $it", address = "203.0.113.$it", port = 443, uuid = "u$it", tls = "tls")
+        }
+        val root = Json.parseToJsonElement(XrayCore.buildPingConfig(nodes, listOf(20001, 20002, 20003))).jsonObject
+        val inbounds = root["inbounds"]!!.jsonArray
+        assertEquals(3, inbounds.size)
+        inbounds.forEachIndexed { index, element ->
+            val inbound = element.jsonObject
+            assertEquals("ping-in-$index", inbound["tag"]!!.jsonPrimitive.content)
+            assertEquals(20001 + index, inbound["port"]!!.jsonPrimitive.int)
+            assertEquals("socks", inbound["protocol"]!!.jsonPrimitive.content)
+        }
+        val outbounds = root["outbounds"]!!.jsonArray
+        assertEquals(3, outbounds.size)
+        outbounds.forEachIndexed { index, element ->
+            assertEquals("ping-out-$index", element.jsonObject["tag"]!!.jsonPrimitive.content)
+        }
+        val rules = root["routing"]!!.jsonObject["rules"]!!.jsonArray
+        assertEquals(3, rules.size)
+        rules.forEachIndexed { index, element ->
+            val rule = element.jsonObject
+            assertEquals(listOf("ping-in-$index"), (rule["inboundTag"] as JsonArray).map { it.jsonPrimitive.content })
+            assertEquals("ping-out-$index", rule["outboundTag"]!!.jsonPrimitive.content)
+        }
+    }
+
+    @Test
+    fun onlyProxyMethodsUseGroupXrayProbe() {
+        val base = xbar.desktop.data.Settings()
+        assertTrue(PingService.usesProxyProbe(base.copy(pingMethod = "proxy-head")))
+        assertTrue(PingService.usesProxyProbe(base.copy(pingMethod = "get")))
+        assertEquals(false, PingService.usesProxyProbe(base.copy(pingMethod = "tcp")))
+        assertEquals(false, PingService.usesProxyProbe(base.copy(pingMethod = "icmp")))
+        assertEquals(false, PingService.usesProxyProbe(base.copy(pingMethod = "tunnel")))
     }
 }

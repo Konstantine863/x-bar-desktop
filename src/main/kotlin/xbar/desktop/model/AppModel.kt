@@ -25,6 +25,7 @@ import java.net.URL
 import java.nio.file.Path
 import java.util.UUID
 import xbar.desktop.core.StatsClient
+import xbar.desktop.core.PingService
 import xbar.desktop.core.LocalPorts
 import xbar.desktop.core.PortSelection
 import xbar.desktop.core.SubscriptionManager
@@ -593,39 +594,44 @@ class AppModel(initial: Profile = Profiles.load()) {
     // ------------------------------------------------------------ пинг
 
     /**
-     * Пинг групп: представитель группы — её первый узел, замеры идут параллельно
-     * (не больше 8 одновременно), цифры появляются по мере готовности; не успевшие
-     * за 9 с группы добираются TCP-замером (1,5 с).
+     * Пинг групп: замеры идут параллельно (не больше 8 одновременно), цифры появляются
+     * по мере готовности; не успевшие за 9 с группы добираются TCP-замером (1,5 с).
+     * Для proxy-head/proxy-get группа меряется выборкой до 4 узлов через временный Xray.
      */
     fun pingAll(providerId: String? = null) {
         if (pingInProgress) return
-        val representatives = profile.providers
+        val groups = profile.providers
             .filter { providerId == null || it.id == providerId }
             .flatMap { provider ->
                 profile.servers
                     .filter { it.providerId == provider.id }
                     .groupBy { it.group }
                     .values
-                    .mapNotNull { it.firstOrNull() }
-                    .map { provider to it }
+                    .mapNotNull { nodes -> nodes.takeIf { it.isNotEmpty() }?.let { provider to it } }
             }
-        if (representatives.isEmpty()) return
+        if (groups.isEmpty()) return
         pingInProgress = true
         scope.launch {
             val useTunnel = sessionState == SessionState.Connected
             val results = HashMap<String, Int?>()
             // Старые значения не висят, пока идёт новый замер.
-            representatives.forEach { (_, server) -> pingResults.remove(server.id) }
-            AppLog.i(TAG, "[PING] групп=" + representatives.size + ", туннель поднят=" + useTunnel)
+            groups.forEach { (_, nodes) -> pingResults.remove(nodes.first().id) }
+            AppLog.i(TAG, "[PING] групп=" + groups.size + ", туннель поднят=" + useTunnel)
             try {
                 withTimeoutOrNull(PING_BUDGET_MS) {
                     val gate = Semaphore(8)
                     coroutineScope {
-                        representatives.forEach { (provider, server) ->
+                        groups.forEach { (provider, nodes) ->
+                            val server = nodes.first()
                             launch {
                                 gate.withPermit {
+                                    val pingSettings = pingSettingsFor(provider)
                                     val value = runCatching {
-                                        xbar.desktop.core.PingService.ping(server, pingSettingsFor(provider), useTunnel)
+                                        if (PingService.usesProxyProbe(pingSettings)) {
+                                            PingService.probeGroup(nodes, pingSettings)
+                                        } else {
+                                            PingService.ping(server, pingSettings, useTunnel)
+                                        }
                                     }.getOrNull()
                                     results[server.id] = value
                                     if (value != null) pingResults[server.id] = value
@@ -634,11 +640,12 @@ class AppModel(initial: Profile = Profiles.load()) {
                         }
                     }
                 }
-                val missing = representatives.filter { results[it.second.id] == null }
+                val missing = groups.filter { results[it.second.first().id] == null }
                 if (missing.isNotEmpty()) {
                     AppLog.i(TAG, "[PING] быстрый замер не успел для " + missing.size + " групп — TCP-добор")
                     coroutineScope {
-                        missing.map { (_, server) ->
+                        missing.map { (_, nodes) ->
+                            val server = nodes.first()
                             async(Dispatchers.IO) {
                                 server to runCatching {
                                     xbar.desktop.core.PingService.tcpPing(server, PING_RETRY_MS.toInt())
@@ -652,10 +659,11 @@ class AppModel(initial: Profile = Profiles.load()) {
                     }
                 }
                 // Явные нули: строка показывает «н/д», а не пустоту.
-                representatives.forEach { (_, server) ->
+                groups.forEach { (_, nodes) ->
+                    val server = nodes.first()
                     pingResults[server.id] = results[server.id]?.takeIf { it > 0 }
                 }
-                AppLog.i(TAG, "[PING] готово: " + results.values.count { it != null } + "/" + representatives.size)
+                AppLog.i(TAG, "[PING] готово: " + results.values.count { it != null } + "/" + groups.size)
             } finally {
                 pingInProgress = false
             }
@@ -665,8 +673,13 @@ class AppModel(initial: Profile = Profiles.load()) {
     /** Замер одного узла (кнопка «Пинг» активной строки): результат сразу в pingResults. */
     suspend fun measurePing(server: Server, viaTunnel: Boolean = true): Int? {
         val provider = profile.providers.firstOrNull { it.id == server.providerId }
+        val pingSettings = pingSettingsFor(provider)
         val value = runCatching {
-            xbar.desktop.core.PingService.ping(server, pingSettingsFor(provider), viaTunnel)
+            if (PingService.usesProxyProbe(pingSettings)) {
+                PingService.probeGroup(listOf(server), pingSettings)
+            } else {
+                PingService.ping(server, pingSettings, viaTunnel)
+            }
         }.getOrNull()
         pingResults[server.id] = value
         return value
@@ -680,7 +693,18 @@ class AppModel(initial: Profile = Profiles.load()) {
             provider.param(Managed.PING_TYPE)?.takeIf { provider.isParamEnabled(Managed.PING_TYPE) },
             settings.pingMethod,
         )
-        return settings.copy(pingMethod = method)
+        var next = settings.copy(pingMethod = method)
+        if (provider.isParamEnabled(Managed.CHECK_URL)) {
+            provider.param(Managed.CHECK_URL)?.trim()?.takeIf { it.isNotEmpty() }?.let {
+                next = next.copy(pingUrl = it)
+            }
+        }
+        if (provider.isParamEnabled(Managed.PROXY_PING_TIMEOUT)) {
+            provider.param(Managed.PROXY_PING_TIMEOUT)?.trim()?.toIntOrNull()?.let {
+                next = next.copy(pingTimeout = it.coerceIn(5, 30))
+            }
+        }
+        return next
     }
 
     /**

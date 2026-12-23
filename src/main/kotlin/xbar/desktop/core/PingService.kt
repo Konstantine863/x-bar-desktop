@@ -1,24 +1,37 @@
 package xbar.desktop.core
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import xbar.desktop.data.AppLog
+import xbar.desktop.data.Paths
 import xbar.desktop.data.Settings
 import xbar.desktop.model.Server
+import xbar.desktop.platform.Platforms
 import java.io.IOException
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.Charset
 import java.net.HttpURLConnection
 import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URL
+import java.nio.charset.StandardCharsets
+import java.nio.file.Files
+import java.nio.file.Path
+import java.nio.file.StandardOpenOption
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
@@ -28,6 +41,13 @@ private const val SOCKS_HOST = "127.0.0.1"
 /** Одиночные бюджеты замеров (п. «Пинг» контракта core-process.md). */
 private const val TCP_TIMEOUT_MS = 1500
 private const val PROXY_TIMEOUT_MS = 3500
+private const val GROUP_SAMPLE = 4
+private const val MAX_PARALLEL_ENGINES = 6
+private const val PING_PORT_BASE = 15000
+private const val PING_PORT_RANGE = 20000
+private const val ENGINE_START_TIMEOUT_MS = 4_000L
+private const val DEFAULT_PING_URL = "https://www.gstatic.com/generate_204"
+private const val GET_BODY_LIMIT = 65_536
 
 /**
  * Пинг узла: пять методов Android-версии (proxy-head, proxy-get, tcp, icmp, tunnel).
@@ -44,6 +64,198 @@ object PingService {
         Unit
     }
 
+    private val xrayGate = Semaphore(MAX_PARALLEL_ENGINES)
+    private val portSeq = AtomicInteger(PING_PORT_BASE)
+
+    /** Равномерная выборка из группы: не больше sampleSize узлов (как GroupPinger на Android). */
+    internal fun sampleServers(servers: List<Server>, sampleSize: Int = GROUP_SAMPLE): List<Server> {
+        if (servers.size <= sampleSize) return servers
+        if (sampleSize <= 1) return listOf(servers.first())
+        return (0 until sampleSize)
+            .map { i -> servers[i * (servers.size - 1) / (sampleSize - 1)] }
+            .distinct()
+    }
+
+    /**
+     * Пинг группы: для proxy-head/proxy-get — выборка до 4 узлов через один временный Xray
+     * (каждый узел на своём SOCKS-порту), наружу отдаётся минимальный успешный результат.
+     * Для остальных методов — замер представителя группы, как раньше.
+     */
+    suspend fun probeGroup(servers: List<Server>, settings: Settings): Int? {
+        if (servers.isEmpty()) return null
+        val method = normalizeMethod(settings.pingMethod)
+        if (method != "proxy-head" && method != "proxy-get") {
+            return ping(servers.first(), settings.copy(pingMethod = method), XrayRunner().isRunning())
+        }
+        val url = pingTargetUrl(settings)
+        val httpMethod = if (method == "proxy-get") "GET" else "HEAD"
+        val timeoutMs = (settings.pingTimeout.coerceIn(5, 30) * 1000L).coerceAtMost(5_000L).toInt()
+        val sample = sampleServers(servers)
+        val outcome = xrayGate.withPermit {
+            probeSample(sample, url, httpMethod, timeoutMs, "single")
+        }
+        if (outcome.started) return outcome.value
+        AppLog.w(TAG, "[PING] группа: Xray не поднялся, замеряю выборку по одному")
+        return coroutineScope {
+            sample.map { server ->
+                async(Dispatchers.IO) { probeSingle(server, url, httpMethod, timeoutMs, "single") }
+            }.awaitAll()
+        }.filterNotNull().filter { it > 0 }.minOrNull()
+    }
+
+    private data class ProbeOutcome(val started: Boolean, val value: Int?)
+
+    private suspend fun probeSample(
+        sample: List<Server>,
+        url: String,
+        method: String,
+        timeoutMs: Int,
+        mode: String,
+    ): ProbeOutcome {
+        val ports = sample.map { allocatePingPort() }
+        val config = runCatching { XrayCore.buildPingConfig(sample, ports) }.getOrElse {
+            AppLog.w(TAG, "[PING] конфиг группы не собран: " + it.message)
+            return ProbeOutcome(false, null)
+        }
+        val engine = startEngine(config, ports) ?: return ProbeOutcome(false, null)
+        return try {
+            val values = coroutineScope {
+                sample.mapIndexed { index, server ->
+                    async(Dispatchers.IO) {
+                        val ms = httpProbe(url, method, ports[index], timeoutMs, mode, "через SOCKS ${ports[index]}")
+                        AppLog.i(
+                            TAG,
+                            "[PING] ${server.name} ${server.address}:${server.port} $method -> ${ms ?: "н/д"} мс (порт=${ports[index]})"
+                        )
+                        ms
+                    }
+                }.awaitAll()
+            }
+            ProbeOutcome(true, values.filterNotNull().filter { it > 0 }.minOrNull())
+        } finally {
+            stopEngine(engine)
+        }
+    }
+
+    private suspend fun probeSingle(
+        server: Server,
+        url: String,
+        method: String,
+        timeoutMs: Int,
+        mode: String,
+    ): Int? = xrayGate.withPermit {
+        val port = allocatePingPort()
+        val config = runCatching { XrayCore.buildConfig(server, port) }.getOrElse {
+            AppLog.w(TAG, "[PING] ${server.name}: конфиг не собран: " + it.message)
+            return@withPermit null
+        }
+        val engine = startEngine(config, listOf(port)) ?: return@withPermit null
+        try {
+            val ms = httpProbe(url, method, port, timeoutMs, mode, "через SOCKS $port")
+            AppLog.i(TAG, "[PING] ${server.name} ${server.address}:${server.port} $method -> ${ms ?: "н/д"} мс (порт=$port)")
+            ms
+        } finally {
+            stopEngine(engine)
+        }
+    }
+
+    private fun allocatePingPort(): Int {
+        repeat(64) {
+            val candidate = PING_PORT_BASE + Math.floorMod(portSeq.getAndIncrement(), PING_PORT_RANGE)
+            try {
+                ServerSocket().use { it.bind(InetSocketAddress(SOCKS_HOST, candidate)) }
+                return candidate
+            } catch (_: IOException) {
+                // занят — пробуем следующий
+            }
+        }
+        return ServerSocket(0).use { it.localPort }
+    }
+
+    private class PingEngine(val process: Process, val configFile: Path)
+
+    private suspend fun startEngine(configJson: String, ports: List<Int>): PingEngine? = withContext(Dispatchers.IO) {
+        val exe = Platforms.current.coreExecutable
+        if (!Files.exists(exe)) {
+            AppLog.w(TAG, "[PING] ядро не найдено: " + exe)
+            return@withContext null
+        }
+        val configFile = try {
+            Files.createTempFile("xbar-ping-", ".json")
+        } catch (t: Throwable) {
+            AppLog.w(TAG, "[PING] временный конфиг не создан: " + t.message)
+            return@withContext null
+        }
+        try {
+            Files.write(
+                configFile,
+                configJson.toByteArray(StandardCharsets.UTF_8),
+                StandardOpenOption.CREATE,
+                StandardOpenOption.TRUNCATE_EXISTING,
+            )
+            val builder = ProcessBuilder(XrayRunner.command(exe, configFile))
+                .directory(Paths.coreDir.toFile())
+                .redirectErrorStream(true)
+                .redirectOutput(ProcessBuilder.Redirect.DISCARD)
+            XrayRunner.geoAssetDir(Paths.coreDir, Platforms.current.appRoot)?.let {
+                builder.environment()["XRAY_LOCATION_ASSET"] = it.toString()
+            }
+            val process = try {
+                builder.start()
+            } catch (t: IOException) {
+                AppLog.w(TAG, "[PING] ядро не запустилось: " + t.message)
+                runCatching { Files.deleteIfExists(configFile) }
+                return@withContext null
+            }
+            val deadline = System.currentTimeMillis() + ENGINE_START_TIMEOUT_MS
+            while (System.currentTimeMillis() < deadline) {
+                if (!process.isAlive) {
+                    AppLog.w(TAG, "[PING] ядро завершилось при старте (код " + process.exitValue() + ")")
+                    stopProcess(process)
+                    runCatching { Files.deleteIfExists(configFile) }
+                    return@withContext null
+                }
+                if (ports.all { portReady(it) }) return@withContext PingEngine(process, configFile)
+                delay(50)
+            }
+            AppLog.w(TAG, "[PING] ядро не открыло SOCKS-порты за " + ENGINE_START_TIMEOUT_MS + " мс")
+            stopProcess(process)
+            runCatching { Files.deleteIfExists(configFile) }
+            null
+        } catch (t: Throwable) {
+            AppLog.w(TAG, "[PING] ошибка запуска ядра: " + t.javaClass.simpleName + ": " + t.message)
+            runCatching { Files.deleteIfExists(configFile) }
+            null
+        }
+    }
+
+    private suspend fun stopEngine(engine: PingEngine) {
+        withContext(NonCancellable + Dispatchers.IO) {
+            stopProcess(engine.process)
+            runCatching { Files.deleteIfExists(engine.configFile) }
+        }
+    }
+
+    private fun stopProcess(process: Process) {
+        runCatching {
+            val children = ArrayList<ProcessHandle>()
+            process.descendants().forEach { children.add(it) }
+            if (process.isAlive) process.destroy()
+            if (!process.waitFor(1, TimeUnit.SECONDS)) {
+                children.forEach { runCatching { it.destroyForcibly() } }
+                process.destroyForcibly()
+                process.waitFor(500, TimeUnit.MILLISECONDS)
+            }
+        }
+    }
+
+    private fun portReady(port: Int): Boolean = try {
+        Socket().use { it.connect(InetSocketAddress(SOCKS_HOST, port), 200) }
+        true
+    } catch (_: IOException) {
+        false
+    }
+
     suspend fun ping(server: Server, settings: Settings, useTunnel: Boolean): Int? =
         withContext(Dispatchers.IO) {
             systemProxies
@@ -51,18 +263,23 @@ object PingService {
             val attempts = if (settings.pingViaproxyMode == "double") 2 else 1
             val timeoutSeconds = settings.pingTimeout.coerceIn(5, 15)
             val deadline = System.currentTimeMillis() + timeoutSeconds * 1000L
-            var best: Long? = null
-            repeat(attempts.coerceAtLeast(1)) {
+            fun attempt(): Long? {
                 val left = deadline - System.currentTimeMillis()
-                if (left <= 0) return@repeat
+                if (left <= 0) return null
                 val probeTimeout = when (method) {
                     "tcp" -> TCP_TIMEOUT_MS
                     "icmp", "tunnel" -> timeoutSeconds * 1000
                     else -> PROXY_TIMEOUT_MS
                 }
                 val cap = minOf(probeTimeout.toLong(), left).toInt().coerceAtLeast(1)
-                val ms = measure(method, server, settings, useTunnel, cap)
-                if (ms != null && (best == null || ms < best!!)) best = ms
+                return measure(method, server, settings, useTunnel, cap)
+            }
+            val best = if (attempts >= 2) {
+                coroutineScope {
+                    List(2) { async(Dispatchers.IO) { attempt() } }.awaitAll().filterNotNull().minOrNull()
+                }
+            } else {
+                attempt()
             }
             val result = best?.let { maxOf(1L, it).toInt() }
             if (result == null) {
@@ -115,6 +332,11 @@ object PingService {
         else -> "proxy-head"
     }
 
+    internal fun usesProxyProbe(settings: Settings): Boolean {
+        val method = normalizeMethod(settings.pingMethod)
+        return method == "proxy-head" || method == "proxy-get"
+    }
+
     // ---------------------------------------------------------------- tcp
 
     private fun tcpLatency(host: String, port: Int, timeoutMs: Int): Long? {
@@ -127,6 +349,80 @@ object PingService {
             null
         }
     }
+
+    private suspend fun httpProbe(
+        url: String,
+        method: String,
+        socksPort: Int,
+        timeoutMs: Int,
+        mode: String,
+        label: String,
+    ): Int? = withContext(Dispatchers.IO) {
+        val m = if (method.equals("HEAD", ignoreCase = true)) "HEAD" else "GET"
+        val ms: Long? = when (mode) {
+            "keepalive" -> {
+                val first = requestOnce(url, m, socksPort, timeoutMs, keepAlive = true)
+                if (first == null) null else requestOnce(url, m, socksPort, timeoutMs, keepAlive = true) ?: first
+            }
+            "double" -> coroutineScope {
+                listOf(
+                    async(Dispatchers.IO) { requestOnce(url, m, socksPort, timeoutMs, keepAlive = false) },
+                    async(Dispatchers.IO) { requestOnce(url, m, socksPort, timeoutMs, keepAlive = false) },
+                ).awaitAll().filterNotNull().minOrNull()
+            }
+            else -> requestOnce(url, m, socksPort, timeoutMs, keepAlive = false)
+        }
+        if (ms != null) AppLog.d(TAG, "$m $url -> ${ms}мс ($label)")
+        else AppLog.d(TAG, "$m $url -> недоступен ($label)")
+        ms?.let { maxOf(1L, it).toInt() }
+    }
+
+    private fun requestOnce(
+        url: String,
+        method: String,
+        socksPort: Int,
+        timeoutMs: Int,
+        keepAlive: Boolean,
+    ): Long? {
+        var connection: HttpURLConnection? = null
+        return try {
+            val started = System.currentTimeMillis()
+            val proxy = Proxy(Proxy.Type.SOCKS, InetSocketAddress(SOCKS_HOST, socksPort))
+            val conn = URL(url).openConnection(proxy) as? HttpURLConnection ?: return null
+            connection = conn
+            conn.requestMethod = method
+            conn.connectTimeout = timeoutMs
+            conn.readTimeout = timeoutMs
+            conn.instanceFollowRedirects = false
+            conn.useCaches = false
+            conn.setRequestProperty("User-Agent", "xray")
+            conn.setRequestProperty("Accept", "*/*")
+            conn.setRequestProperty("Connection", if (keepAlive) "keep-alive" else "close")
+            val code = conn.responseCode
+            if (code <= 0) return null
+            if (method == "GET") {
+                val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+                stream?.use { input ->
+                    val buf = ByteArray(4096)
+                    var total = 0
+                    while (total < GET_BODY_LIMIT) {
+                        val n = input.read(buf, 0, minOf(buf.size, GET_BODY_LIMIT - total))
+                        if (n <= 0) break
+                        total += n
+                    }
+                }
+            }
+            System.currentTimeMillis() - started
+        } catch (t: Throwable) {
+            AppLog.d(TAG, "$method $url ошибка: " + t.javaClass.simpleName + ": " + t.message)
+            null
+        } finally {
+            if (!keepAlive) connection?.disconnect()
+        }
+    }
+
+    private fun pingTargetUrl(settings: Settings): String =
+        settings.pingUrl.trim().takeIf { it.isNotEmpty() } ?: DEFAULT_PING_URL
 
     // ---------------------------------------------------------------- icmp
 
