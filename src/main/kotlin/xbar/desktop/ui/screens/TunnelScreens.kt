@@ -522,28 +522,63 @@ fun AppProxyScreen(model: AppModel, onBack: () -> Unit) {
         return
     }
 
-    var mode by remember { mutableStateOf(model.settings.perAppMode) }
+    var tab by remember { mutableStateOf("vpn") }
     var query by remember { mutableStateOf("") }
     var apps by remember { mutableStateOf<List<InstalledApps.App>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
-    val selected = model.settings.perAppList.toSet()
+    val vpn = model.settings.perAppVpnList
+    val direct = model.settings.perAppDirectList
+    val selected = if (tab == "vpn") vpn.toSet() else direct.toSet()
 
     LaunchedEffect(Unit) {
-        apps = InstalledApps.catalog(model.settings.perAppList.toSet())
+        apps = InstalledApps.catalog((model.settings.perAppVpnList + model.settings.perAppDirectList).toSet())
         loading = false
-    }
-
-    fun selectMode(value: String) {
-        mode = value
-        // Список при выключении не теряем: он снова понадобится при включении режима.
-        model.updateSettings { it.copy(perAppMode = value, perAppChosen = true) }
     }
 
     fun toggleApp(key: String) {
         model.updateSettings {
-            val list = it.perAppList.toMutableList()
-            if (!list.remove(key)) list += key
-            it.copy(perAppList = list.sorted(), perAppChosen = true)
+            if (tab == "vpn") {
+                val list = it.perAppVpnList.toMutableList()
+                if (!list.remove(key)) list += key
+                it.copy(
+                    perAppVpnList = list.sorted(),
+                    perAppDirectList = it.perAppDirectList - key,
+                    perAppChosen = true,
+                )
+            } else {
+                val list = it.perAppDirectList.toMutableList()
+                if (!list.remove(key)) list += key
+                it.copy(
+                    perAppDirectList = list.sorted(),
+                    perAppVpnList = it.perAppVpnList - key,
+                    perAppChosen = true,
+                )
+            }
+        }
+    }
+
+    fun selectAllShown(keys: Set<String>) {
+        model.updateSettings {
+            if (tab == "vpn") {
+                it.copy(
+                    perAppVpnList = (it.perAppVpnList + keys).distinct().sorted(),
+                    perAppDirectList = it.perAppDirectList.filterNot { key -> key in keys },
+                    perAppChosen = true,
+                )
+            } else {
+                it.copy(
+                    perAppDirectList = (it.perAppDirectList + keys).distinct().sorted(),
+                    perAppVpnList = it.perAppVpnList.filterNot { key -> key in keys },
+                    perAppChosen = true,
+                )
+            }
+        }
+    }
+
+    fun clearCurrent() {
+        model.updateSettings {
+            if (tab == "vpn") it.copy(perAppVpnList = emptyList(), perAppChosen = true)
+            else it.copy(perAppDirectList = emptyList(), perAppChosen = true)
         }
     }
 
@@ -564,24 +599,31 @@ fun AppProxyScreen(model: AppModel, onBack: () -> Unit) {
                 TunnelChoiceRow(
                     title = null,
                     options = listOf(
-                        "off" to "Выкл",
-                        "on" to "Вкл",
-                        "bypass" to "Обход",
+                        "vpn" to "Через VPN",
+                        "direct" to "Напрямую",
                     ),
-                    selected = mode,
-                    onSelect = { selectMode(it) },
+                    selected = tab,
+                    onSelect = { tab = it },
                 )
                 Text(
-                    text = "Вкл — только отмеченные приложения идут через VPN. Обход — все, кроме отмеченных.",
+                    text = "Через VPN — только отмеченные приложения идут через VPN, остальные — напрямую. " +
+                        "Напрямую — отмеченные приложения идут напрямую, остальные — через VPN. " +
+                        "Если заполнены оба списка, действует список «Через VPN».",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                if (mode != "off") {
-                    Text(
-                        text = "Выбрано: " + model.settings.perAppList.size,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
+                Text(
+                    text = "Через VPN: " + vpn.size + " · Напрямую: " + direct.size,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { selectAllShown(shown.map { it.key }.toSet()) }) {
+                        Text("Выбрать все")
+                    }
+                    TextButton(onClick = { clearCurrent() }) {
+                        Text("Снять выбор")
+                    }
                 }
                 Text(
                     text = if (model.settings.useTun) {
@@ -593,66 +635,64 @@ fun AppProxyScreen(model: AppModel, onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (mode != "off") {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text("Поиск приложения") },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                label = { Text("Поиск приложения") },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+            )
+            when {
+                loading -> Text(
+                    text = "Читаю список приложений…",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                when {
-                    loading -> Text(
-                        text = "Читаю список приложений…",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    shown.isEmpty() -> Text(
-                        text = if (apps.isEmpty()) "Программы не найдены" else "Ничего не найдено",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    else -> {
-                        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                            items(shown.take(MAX_LISTED)) { app ->
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clickable { toggleApp(app.key) }
-                                        .padding(vertical = 2.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Checkbox(
-                                        checked = app.key in selected,
-                                        onCheckedChange = { toggleApp(app.key) },
+                shown.isEmpty() -> Text(
+                    text = if (apps.isEmpty()) "Программы не найдены" else "Ничего не найдено",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                else -> {
+                    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                        items(shown.take(MAX_LISTED)) { app ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { toggleApp(app.key) }
+                                    .padding(vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Checkbox(
+                                    checked = app.key in selected,
+                                    onCheckedChange = { toggleApp(app.key) },
+                                )
+                                Column(Modifier.padding(start = 4.dp).weight(1f)) {
+                                    Text(
+                                        text = app.label,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
                                     )
-                                    Column(Modifier.padding(start = 4.dp).weight(1f)) {
-                                        Text(
-                                            text = app.label,
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        Text(
-                                            text = app.key + (if (app.missing) " · не найдено на этом ПК" else "") +
-                                                (if (app.source == InstalledApps.Source.RUNNING) " · запущено" else ""),
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                    }
+                                    Text(
+                                        text = app.key + (if (app.missing) " · не найдено на этом ПК" else "") +
+                                            (if (app.source == InstalledApps.Source.RUNNING) " · запущено" else ""),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
                             }
                         }
-                        if (shown.size > MAX_LISTED) {
-                            Text(
-                                text = "Показаны первые " + MAX_LISTED + " приложений — уточните поиск.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+                    }
+                    if (shown.size > MAX_LISTED) {
+                        Text(
+                            text = "Показаны первые " + MAX_LISTED + " приложений — уточните поиск.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             }

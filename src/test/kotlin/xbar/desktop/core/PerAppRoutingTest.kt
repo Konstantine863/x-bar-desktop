@@ -56,8 +56,8 @@ class PerAppRoutingTest {
     }
 
     @Test
-    fun onModeSendsCheckedThroughProxyAndRestDirect() {
-        val settings = Settings(perAppMode = "on", perAppList = listOf("chrome", "telegram"))
+    fun vpnListSendsCheckedThroughProxyAndRestDirect() {
+        val settings = Settings(perAppVpnList = listOf("chrome", "telegram"))
         val built = rules(settings)
         val rule = requireNotNull(processRule(built))
         assertEquals(listOf("chrome", "telegram"), processKeys(rule))
@@ -70,8 +70,8 @@ class PerAppRoutingTest {
     }
 
     @Test
-    fun bypassModeSendsCheckedDirect() {
-        val settings = Settings(perAppMode = "bypass", perAppList = listOf("chrome"))
+    fun directListSendsCheckedDirect() {
+        val settings = Settings(perAppDirectList = listOf("chrome"))
         // Группа из двух узлов: остальной TUN идёт через балансер, и это правило видно в конфиге.
         val built = rules(settings, servers = listOf(server, server.copy(name = "Польша", address = "pl.example.com")))
         val rule = processRule(built)!!
@@ -81,23 +81,27 @@ class PerAppRoutingTest {
     }
 
     @Test
-    fun invertSwapsBranches() {
-        val settings = Settings(perAppMode = "on", perAppInvert = true, perAppList = listOf("chrome"))
+    fun vpnListWinsWhenBothListsAreFilled() {
+        val settings = Settings(
+            perAppVpnList = listOf("chrome"),
+            perAppDirectList = listOf("telegram"),
+        )
         val built = rules(settings)
         val rule = requireNotNull(processRule(built))
-        assertEquals("direct", rule.getValue("outboundTag").jsonPrimitive.content)
-        assertEquals(-1, directTunIndex(built), "при инверсии отдельного direct для остальных нет")
+        assertEquals(listOf("chrome"), processKeys(rule))
+        assertEquals("proxy", rule.getValue("outboundTag").jsonPrimitive.content)
+        assertTrue(directTunIndex(built) > built.indexOf(rule), "остальной TUN идёт напрямую")
     }
 
     @Test
-    fun offModeAddsNoProcessRules() {
-        val settings = Settings(perAppMode = "off", perAppList = listOf("chrome"))
+    fun emptyListsAddNoProcessRules() {
+        val settings = Settings()
         assertEquals(null, processRule(rules(settings)))
     }
 
     @Test
     fun proxyModeKeepsListButAddsNoProcessRules() {
-        val settings = Settings(perAppMode = "on", perAppList = listOf("chrome"))
+        val settings = Settings(perAppVpnList = listOf("chrome"))
         val built = rules(settings, tun = false)
         assertEquals(null, processRule(built))
     }
@@ -105,17 +109,10 @@ class PerAppRoutingTest {
     @Test
     fun groupUsesBalancerTag() {
         val second = server.copy(name = "Польша", address = "pl.example.com")
-        val settings = Settings(perAppMode = "on", perAppList = listOf("chrome"))
+        val settings = Settings(perAppVpnList = listOf("chrome"))
         val rule = processRule(rules(settings, servers = listOf(server, second)))!!
         val balancer = rule["balancerTag"]?.jsonPrimitive?.content
         assertNotNull(balancer, "для группы правило должно идти в balancerTag")
         assertEquals(null, rule["outboundTag"])
-    }
-
-    @Test
-    fun onModeWithEmptyListSendsAllTunDirect() {
-        val rules = rules(Settings(perAppMode = "on"))
-        assertEquals(null, processRule(rules))
-        assertEquals("direct", rules[directTunIndex(rules)].getValue("outboundTag").jsonPrimitive.content)
     }
 }

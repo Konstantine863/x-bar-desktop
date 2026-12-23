@@ -40,9 +40,11 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PushPin
+import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SupportAgent
 import androidx.compose.material3.AlertDialog
@@ -61,6 +63,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -91,6 +94,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import xbar.desktop.core.XrayConfig
+import xbar.desktop.core.SubscriptionQrShare
 import xbar.desktop.data.AppLog
 import xbar.desktop.data.Settings
 import xbar.desktop.model.AppModel
@@ -145,6 +149,12 @@ private const val TEXT_JSON_SUBTITLE = "%s · %d узлов · %d символо
 private const val TEXT_JSON_COPIED = "JSON скопирован"
 private const val TEXT_CONFIG_SAVED = "Конфиг сохранён"
 private const val TEXT_SAVE_TITLE = "Поделиться конфигом"
+private const val TEXT_SHARE_SUBSCRIPTION = "Поделиться подпиской"
+private const val TEXT_SHARE_SUBSCRIPTION_TITLE = "Передача подписки"
+private const val TEXT_SHARE_SUBSCRIPTION_SUBTITLE =
+    "Выберите способ передачи подписки на другое устройство"
+private const val TEXT_SHARE_BY_JSON = "По JSON-файлу"
+private const val TEXT_SUBSCRIPTION_JSON_CREATED = "JSON-файл создан"
 private const val TEXT_ERROR_UNKNOWN = "Неизвестная ошибка"
 private const val TEXT_TRAFFIC_USED = "%s из %s"
 private const val TEXT_TRAFFIC_UNLIMITED = "∞"
@@ -243,6 +253,7 @@ internal fun pingAsIcon(settings: Settings, provider: Provider): Boolean = Setti
 fun ServerListScreen(
     model: AppModel,
     onAddProvider: () -> Unit,
+    onOpenQrShare: () -> Unit = {},
     onOpenSettings: () -> Unit,
 ) {
     val settings = model.settings
@@ -257,6 +268,7 @@ fun ServerListScreen(
     var configDialog by remember { mutableStateOf<ConfigDialog?>(null) }
     var deleteTarget by remember { mutableStateOf<Provider?>(null) }
     var urlEditor by remember { mutableStateOf<Provider?>(null) }
+    var shareTarget by remember { mutableStateOf<Provider?>(null) }
     var showTunElevation by remember { mutableStateOf(false) }
 
     // Закреплённые провайдеры сверху — как сортировка providerCards эталона.
@@ -355,15 +367,30 @@ fun ServerListScreen(
                             label = { Text(TEXT_MODE_TUN, maxLines = 1, softWrap = false) },
                         )
                     }
-                    IconButton(
-                        onClick = onOpenSettings,
-                        modifier = Modifier.align(Alignment.CenterEnd).size(40.dp),
+                    Row(
+                        modifier = Modifier.align(Alignment.CenterEnd),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            Icons.Default.Settings,
-                            contentDescription = Strings.settings,
-                            tint = colors.onSurface,
-                        )
+                        IconButton(
+                            onClick = onOpenQrShare,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.QrCode,
+                                contentDescription = TEXT_SHARE_SUBSCRIPTION_TITLE,
+                                tint = colors.onSurface,
+                            )
+                        }
+                        IconButton(
+                            onClick = onOpenSettings,
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                Icons.Default.Settings,
+                                contentDescription = Strings.settings,
+                                tint = colors.onSurface,
+                            )
+                        }
                     }
                 }
                 // Кнопка подключения: своя шапка вместо M3 TopAppBar (у него фиксированные 64 dp).
@@ -417,6 +444,7 @@ fun ServerListScreen(
                                 },
                                 onShowConfig = { group, groupNodes -> openConfig(provider, group, groupNodes) },
                                 onEditUrl = { urlEditor = provider },
+                                onShareSubscription = { shareTarget = provider },
                                 onDelete = { deleteTarget = provider },
                             )
                         }
@@ -473,6 +501,18 @@ fun ServerListScreen(
                 onSave = { url ->
                     model.changeProviderUrl(provider.id, url)
                     urlEditor = null
+                },
+            )
+        }
+
+        shareTarget?.let { provider ->
+            SubscriptionShareDialog(
+                onDismiss = { shareTarget = null },
+                onSaveJson = {
+                    if (saveSubscriptionToFile(provider.url)) {
+                        model.toast = TEXT_SUBSCRIPTION_JSON_CREATED
+                    }
+                    shareTarget = null
                 },
             )
         }
@@ -644,6 +684,7 @@ private fun ProviderCard(
     onToggle: () -> Unit,
     onShowConfig: (String, List<Server>) -> Unit,
     onEditUrl: () -> Unit,
+    onShareSubscription: () -> Unit,
     onDelete: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
@@ -748,29 +789,50 @@ private fun ProviderCard(
                 )
                 DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                     CompositionLocalProvider(LocalContentColor provides menuTextColor()) {
+                    val menuColors = MenuDefaults.itemColors(
+                        textColor = menuTextColor(),
+                        leadingIconColor = menuTextColor(),
+                        trailingIconColor = menuTextColor(),
+                        disabledTextColor = menuTextColor().copy(alpha = 0.38f),
+                        disabledLeadingIconColor = menuTextColor().copy(alpha = 0.38f),
+                        disabledTrailingIconColor = menuTextColor().copy(alpha = 0.38f),
+                    )
                     val urlHidden = provider.isParamEnabled(Managed.HIDE_URL) && provider.paramBool(Managed.HIDE_URL)
                     if (!urlHidden) {
                         DropdownMenuItem(
                             text = { Text(TEXT_CHANGE_URL) },
                             leadingIcon = { Icon(Icons.Default.Edit, contentDescription = null) },
+                            colors = menuColors,
                             onClick = {
                                 menuExpanded = false
                                 onEditUrl()
                             },
                         )
                     }
-                    DropdownMenuItem(
-                        text = { Text(TEXT_REFRESH_SUB) },
-                        leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                        DropdownMenuItem(
+                            text = { Text(TEXT_REFRESH_SUB) },
+                            leadingIcon = { Icon(Icons.Default.Refresh, contentDescription = null) },
+                            colors = menuColors,
                         enabled = provider.url.isNotBlank(),
                         onClick = {
                             menuExpanded = false
                             model.refreshProvider(provider.id)
                         },
                     )
-                    DropdownMenuItem(
-                        text = { Text(if (provider.pinned) TEXT_UNPIN_PROVIDER else TEXT_PIN_PROVIDER) },
-                        leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                        DropdownMenuItem(
+                            text = { Text(TEXT_SHARE_SUBSCRIPTION) },
+                            leadingIcon = { Icon(Icons.Default.Share, contentDescription = null) },
+                            colors = menuColors,
+                        enabled = provider.url.isNotBlank(),
+                        onClick = {
+                            menuExpanded = false
+                            onShareSubscription()
+                        },
+                    )
+                        DropdownMenuItem(
+                            text = { Text(if (provider.pinned) TEXT_UNPIN_PROVIDER else TEXT_PIN_PROVIDER) },
+                            leadingIcon = { Icon(Icons.Default.PushPin, contentDescription = null) },
+                            colors = menuColors,
                         enabled = !pinLocked,
                         onClick = {
                             menuExpanded = false
@@ -782,6 +844,7 @@ private fun ProviderCard(
                     DropdownMenuItem(
                         text = { Text(TEXT_MOVE_UP) },
                         leadingIcon = { Icon(Icons.Default.ArrowUpward, contentDescription = null) },
+                        colors = menuColors,
                         enabled = rawIndex > 0,
                         onClick = {
                             menuExpanded = false
@@ -791,6 +854,7 @@ private fun ProviderCard(
                     DropdownMenuItem(
                         text = { Text(TEXT_MOVE_DOWN) },
                         leadingIcon = { Icon(Icons.Default.ArrowDownward, contentDescription = null) },
+                        colors = menuColors,
                         enabled = rawIndex in 0 until model.providers.lastIndex,
                         onClick = {
                             menuExpanded = false
@@ -1238,6 +1302,31 @@ private fun ProviderUrlDialog(
     )
 }
 
+/** «Передача подписки»: на ПК нет камеры, поэтому только сохранение JSON-файла со ссылкой. */
+@Composable
+private fun SubscriptionShareDialog(
+    onDismiss: () -> Unit,
+    onSaveJson: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(TEXT_SHARE_SUBSCRIPTION_TITLE) },
+        text = {
+            Text(
+                text = TEXT_SHARE_SUBSCRIPTION_SUBTITLE,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onSaveJson) { Text(TEXT_SHARE_BY_JSON) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(Strings.cancel) }
+        },
+    )
+}
+
 /** Пульсирующая точка активной группы (PulseDot эталона). */
 @Composable
 private fun GroupPulseDot(color: Color, modifier: Modifier = Modifier) {
@@ -1278,6 +1367,18 @@ private fun saveConfigToFile(text: String): Boolean {
     if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) return false
     val file = chooser.selectedFile ?: return false
     return runCatching { file.writeText(text) }.isSuccess
+}
+
+private fun saveSubscriptionToFile(subscriptionUrl: String): Boolean {
+    val chooser = JFileChooser().apply {
+        dialogTitle = TEXT_SHARE_SUBSCRIPTION_TITLE
+        selectedFile = java.io.File("xbar-subscription.json")
+    }
+    if (chooser.showSaveDialog(null) != JFileChooser.APPROVE_OPTION) return false
+    val file = chooser.selectedFile ?: return false
+    return runCatching {
+        file.writeText(SubscriptionQrShare.generateSubscriptionJson(subscriptionUrl))
+    }.isSuccess
 }
 
 private fun openUrl(url: String) {

@@ -22,7 +22,7 @@ class AppProxyGateTest {
         val fake = FakePlatform()
         Platforms.overrideForTests(fake)
         try {
-            val model = AppModel(Profile(settings = Settings(perAppMode = "on")))
+            val model = AppModel(Profile(settings = Settings(perAppVpnList = listOf("chrome"))))
             setContent {
                 XbarTheme(model.settings) {
                     AppProxyScreen(model = model, onBack = {})
@@ -32,8 +32,8 @@ class AppProxyGateTest {
             onNodeWithText("Прокси для приложений пока поддерживается только в Windows", substring = true)
                 .assertIsDisplayed()
             onNodeWithText("Поиск приложения").assertDoesNotExist()
-            onNodeWithText("Обход").assertDoesNotExist()
-            onNodeWithText("Выкл").assertDoesNotExist()
+            onNodeWithText("Через VPN").assertDoesNotExist()
+            onNodeWithText("Напрямую").assertDoesNotExist()
         } finally {
             Platforms.resetForTests()
         }

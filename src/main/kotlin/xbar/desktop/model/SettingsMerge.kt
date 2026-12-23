@@ -119,16 +119,11 @@ object SettingsMerge {
             ?.takeIf { provider.isParamEnabled(Managed.PER_APP_MODE) }
             ?.trim()?.lowercase()
             ?.takeIf { it == PER_APP_ON || it == PER_APP_BYPASS || it == PER_APP_OFF }
-            ?.let { next = next.copy(perAppMode = it, perAppChosen = true) }
-
-        provider.param(Managed.PER_APP_LIST)
-            ?.let { next = next.copy(perAppList = splitCsv(it), perAppChosen = true) }
-
-        provider.param(Managed.PER_APP_BYPASS)
-            ?.takeIf { provider.isParamEnabled(Managed.PER_APP_BYPASS) }
             ?.let {
+                val plan = perAppFromSubscription(provider)
                 next = next.copy(
-                    perAppInvert = provider.paramBool(Managed.PER_APP_BYPASS),
+                    perAppVpnList = plan?.vpnList.orEmpty(),
+                    perAppDirectList = plan?.directList.orEmpty(),
                     perAppChosen = true,
                 )
             }
@@ -139,7 +134,7 @@ object SettingsMerge {
         return next
     }
 
-    data class PerAppPlan(val mode: String, val list: List<String>, val invert: Boolean)
+    data class PerAppPlan(val vpnList: List<String>, val directList: List<String>)
 
     /** «Прокси для приложений» из параметров подписки; null — параметры не переданы или пусты. */
     fun perAppFromSubscription(provider: Provider?): PerAppPlan? {
@@ -152,7 +147,12 @@ object SettingsMerge {
         val list = splitCsv(provider.param(Managed.PER_APP_LIST))
         if (list.isEmpty()) return null
         val invert = provider.isParamEnabled(Managed.PER_APP_BYPASS) && provider.paramBool(Managed.PER_APP_BYPASS)
-        return PerAppPlan(mode, list, invert)
+        val checkedGoesProxy = if (mode == PER_APP_ON) !invert else invert
+        return if (checkedGoesProxy) {
+            PerAppPlan(vpnList = list, directList = emptyList())
+        } else {
+            PerAppPlan(vpnList = emptyList(), directList = list)
+        }
     }
 
     fun splitCsv(raw: String?): List<String> =

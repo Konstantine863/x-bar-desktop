@@ -36,6 +36,7 @@ import xbar.desktop.ui.trayImage
 import xbar.desktop.win.TrayApp
 import xbar.desktop.win.TrayMenuItem
 import xbar.desktop.win.TrayMenuWindow
+import xbar.desktop.win.TrayMenuStyle
 import xbar.desktop.cli.XbarCli
 import xbar.desktop.core.DeepLink
 import xbar.desktop.data.AppLog
@@ -51,6 +52,7 @@ import xbar.desktop.ui.screens.AssistantScreen
 import xbar.desktop.ui.screens.AssistantTask
 import xbar.desktop.ui.screens.DevScreen
 import xbar.desktop.ui.screens.LogsScreen
+import xbar.desktop.ui.screens.QrShareScreen
 import xbar.desktop.ui.screens.ServerListScreen
 import xbar.desktop.ui.screens.SettingsScreen
 import xbar.desktop.ui.theme.XbarTheme
@@ -58,7 +60,7 @@ import xbar.desktop.ui.theme.settingsTheme
 import xbar.desktop.ui.blankIcon
 
 /** Экраны приложения (навигация как в Android: servers / settings / add-subscription / logs / dev / assistant). */
-private enum class Screen { Servers, Settings, AddSubscription, Logs, Dev, Assistant }
+private enum class Screen { Servers, QrShare, Settings, AddSubscription, Logs, Dev, Assistant }
 
 fun main(args: Array<String>) {
     val arguments = mainArguments(args)
@@ -226,7 +228,13 @@ private fun ApplicationScope.AppRoot(arguments: List<String>) {
                         Screen.Servers -> ServerListScreen(
                             model = model,
                             onAddProvider = { screen = Screen.AddSubscription },
+                            onOpenQrShare = { screen = Screen.QrShare },
                             onOpenSettings = { screen = Screen.Settings },
+                        )
+
+                        Screen.QrShare -> QrShareScreen(
+                            model = model,
+                            onBack = { screen = Screen.Servers },
                         )
 
                         Screen.Settings -> SettingsScreen(
@@ -286,6 +294,10 @@ private fun ApplicationScope.AppRoot(arguments: List<String>) {
                         onOpen = { windowVisible = true },
                         onAssistant = { screen = Screen.Assistant; windowVisible = true },
                         onExit = { exitRequested = true },
+                    ),
+                    TrayMenuStyle(
+                        textColor = model.settings.textColorMenu?.toLongOrNull(16)?.toInt(),
+                        fontScale = model.settings.fontScale,
                     ),
                 )
             },
